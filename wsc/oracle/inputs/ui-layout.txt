@@ -1,0 +1,8 @@
+# Player's House scene script: short dialogue, then a yes/no choice, then a
+# three-item menu. A is pressed only after each box has finished printing and
+# the window has reached its runtime position. The menu is left open so the
+# last layout state is part of the compared trace.
+200 A
+205 -
+360 A
+365 -

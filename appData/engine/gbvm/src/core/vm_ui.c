@@ -217,6 +217,10 @@ void vm_display_text(SCRIPT_CTX * THIS, UBYTE options, UBYTE start_tile) OLDCALL
 void vm_switch_text_layer(SCRIPT_CTX * THIS, UBYTE target) OLDCALL BANKED {
     THIS;
     if (target) text_render_base_addr = GetWinAddr(); else text_render_base_addr = GetBkgAddr();
+#ifdef __ia16__
+    /* VM_OVERLAY_TEXT_LAYOUT re-enables wrapping after the text is loaded. */
+    text_wrap_width = 0;
+#endif
 }
 
 // set position of overlayed window
@@ -258,6 +262,12 @@ void vm_overlay_move_to(SCRIPT_CTX * THIS, UBYTE pos_x, UBYTE pos_y, BYTE speed)
     } else if (speed == UI_OUT_SPEED) {
         speed = text_out_speed;
     }
+#ifdef __ia16__
+    /* .MENU_CLOSED_Y (0xFF) means the runtime bottom edge, so the close
+     * animation works on both the 18-row and 28-row logical screens. */
+    if (pos_x == 0xFFu) pos_x = text_layout_x;
+    if (pos_y == 0xFFu) pos_y = hal_screen_h;
+#endif
     ui_move_to(pos_x << 3, pos_y << 3, speed);
 }
 
@@ -267,7 +277,56 @@ void vm_overlay_set_scroll(SCRIPT_CTX * THIS, UBYTE x, UBYTE y, UBYTE w, UBYTE h
     text_scroll_addr = GetWinAddr() + (y << 5) + x;
     text_scroll_width = w; text_scroll_height = h;
     text_scroll_fill = (color) ? ui_white_tile : ui_black_tile;
+#ifdef __ia16__
+    /* An explicit scroll area is authored layout; drop runtime wrapping. */
+    text_wrap_width = 0;
+#endif
 }
+
+#ifdef __ia16__
+// lays out a standard dialogue/choice/menu box from the intent in the script
+void vm_overlay_text_layout(SCRIPT_CTX * THIS, UBYTE flags, UBYTE text_x, UBYTE text_y, UBYTE text_height, UBYTE min_height, UBYTE max_height, BYTE speed) OLDCALL BANKED {
+    THIS;
+    UBYTE frame = (flags & UI_TEXT_FRAME) ? 1u : 0u;
+    UBYTE avatar = (flags & UI_TEXT_AVATAR) ? 2u : 0u;
+    UBYTE box_x = (flags & UI_TEXT_MENU) ? (hal_screen_w >> 1) : 0u;
+    UBYTE box_w = (UBYTE)(hal_screen_w - box_x);
+    UBYTE scroll_w = (UBYTE)(box_w - frame - avatar - text_x);
+    UBYTE box_h;
+
+    if (scroll_w > box_w) scroll_w = box_w;
+    text_layout_x = box_x;
+    text_wrap_width = scroll_w;
+    if (min_height == max_height) {
+        /* Fixed-size choice/menu boxes: skip the wrapped-line scan. */
+        box_h = max_height;
+    } else {
+        UBYTE lines = ui_text_wrapped_lines();
+        if (avatar && (lines > 1u)) lines--;  /* avatar prefix adds one row */
+        box_h = (UBYTE)(((lines < text_height) ? lines : text_height) + text_y + frame);
+        if (box_h < min_height) box_h = min_height;
+        if (box_h > max_height) box_h = max_height;
+    }
+    if (box_h > hal_screen_h) box_h = hal_screen_h;
+
+    if (flags & UI_TEXT_CLEAR)
+        vm_overlay_clear(THIS, 0, 0, box_w, box_h, 1u, frame ? UI_DRAW_FRAME : 0u);
+
+    text_scroll_addr = GetWinAddr() + ((UWORD)text_y << 5) + text_x + avatar;
+    text_scroll_width = scroll_w;
+    text_scroll_height = text_height;
+    text_scroll_fill = ui_white_tile;
+
+    if ((flags & UI_TEXT_STATIC) == 0u) {
+        UBYTE target_y = (flags & UI_TEXT_TOP) ? 0u : (UBYTE)(hal_screen_h - box_h);
+        if (speed == UI_IN_SPEED) speed = text_in_speed;
+        else if (speed == UI_OUT_SPEED) speed = text_out_speed;
+        if (flags & UI_TEXT_JUMP)
+            ui_set_pos(box_x << 3, ((flags & UI_TEXT_TOP) ? box_h : hal_screen_h) << 3);
+        ui_move_to(box_x << 3, target_y << 3, speed);
+    }
+}
+#endif
 
 // clears overlay window
 void vm_overlay_clear(SCRIPT_CTX * THIS, UBYTE x, UBYTE y, UBYTE w, UBYTE h, UBYTE color, UBYTE options) OLDCALL BANKED {

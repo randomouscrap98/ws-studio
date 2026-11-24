@@ -27,6 +27,10 @@ enum {
     BOOT_SCENE_TITLE,
     BOOT_SCENE_C35_SWITCH,
     BOOT_SCENE_C35_IDLE,
+    BOOT_SCENE_C38_DIALOGUE,
+    BOOT_SCENE_C38_CHOICE,
+    BOOT_SCENE_C38_MENU,
+    BOOT_SCENE_C38_COST,
     BOOT_SCENE_COUNT
 };
 
@@ -41,5 +45,9 @@ extern const __far struct scene_t scene_c18_big;
 extern const __far struct scene_t scene_c18_blank;
 extern const __far struct scene_t scene_c35_switch;
 extern const __far struct scene_t scene_c35_idle;
+extern const __far struct scene_t scene_c38_dialogue;
+extern const __far struct scene_t scene_c38_choice;
+extern const __far struct scene_t scene_c38_menu;
+extern const __far struct scene_t scene_c38_cost;
 
 #endif

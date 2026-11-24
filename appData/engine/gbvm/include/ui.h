@@ -73,6 +73,14 @@ extern UBYTE * text_scroll_addr;
 extern UBYTE text_scroll_width, text_scroll_height;
 extern UBYTE text_scroll_fill;
 
+#ifdef __ia16__
+/* Text wrapping width in tiles; 0 keeps the compiler's layout. */
+extern UBYTE text_wrap_width;
+/* Runtime x position of the last text box, for the menu close move. */
+extern UBYTE text_layout_x;
+UBYTE ui_text_wrapped_lines(void) BANKED;
+#endif
+
 extern UBYTE text_sound_mask;
 extern UBYTE text_sound_bank;
 extern const UBYTE FAR * text_sound_data;
@@ -99,6 +107,17 @@ void ui_set_start_tile(UBYTE start_tile, UBYTE start_tile_bank) BANKED;
 
 #define UI_DRAW_FRAME   1
 #define UI_AUTOSCROLL   2
+
+/* Runtime text-box layout flags (VM_OVERLAY_TEXT_LAYOUT).  The compiler
+ * emits the intent; the engine picks the screen-relative position and
+ * wraps at the runtime width. */
+#define UI_TEXT_FRAME   0x01u
+#define UI_TEXT_AVATAR  0x02u
+#define UI_TEXT_CLEAR   0x04u
+#define UI_TEXT_TOP     0x08u
+#define UI_TEXT_MENU    0x10u
+#define UI_TEXT_JUMP    0x20u
+#define UI_TEXT_STATIC  0x40u
 
 #define UI_IN_SPEED      -1
 #define UI_OUT_SPEED     -2

@@ -83,6 +83,14 @@ UBYTE * text_scroll_addr;
 UBYTE text_scroll_width, text_scroll_height;
 UBYTE text_scroll_fill;
 
+#ifdef __ia16__
+/* Set by VM_OVERLAY_TEXT_LAYOUT: wrap dialogue/menu text at the runtime
+ * logical width instead of the compiler's 20-column layout. */
+UBYTE text_wrap_width;
+UBYTE text_layout_x;
+static UBYTE ui_line_width;
+#endif
+
 UBYTE text_sound_mask;
 UBYTE text_sound_bank;
 const UBYTE FAR * text_sound_data;
@@ -128,6 +136,11 @@ void ui_init(void) BANKED {
 #endif
     text_scroll_height          = 8;
     text_scroll_fill            = ui_white_tile;
+#ifdef __ia16__
+    text_wrap_width             = 0;
+    text_layout_x               = 0;
+    ui_line_width               = 0;
+#endif
 
     text_sound_bank             = SFX_STOP_BANK;
 
@@ -320,6 +333,65 @@ UBYTE ui_print_render(const unsigned char ch) {
     }
 }
 
+#ifdef __ia16__
+/* Printed width of one character in pixels, for the current font. */
+static UBYTE ui_glyph_width(UBYTE ch) {
+    UBYTE letter = (vwf_current_font_desc.attr & FONT_RECODE) ? ReadBankedUBYTE(vwf_current_font_desc.recode_table + (ch & vwf_current_font_desc.mask), vwf_current_font_bank) : ch;
+    if (vwf_current_font_desc.attr & FONT_VWF) return ReadBankedUBYTE(vwf_current_font_desc.widths + letter, vwf_current_font_bank);
+    return 8u;
+}
+
+/* Number of rows the loaded text occupies at the runtime wrap width.  This
+ * mirrors ui_draw_text_buffer_char()'s control-code handling; it is only a
+ * count, the real wrap happens while printing so variable values use their
+ * printed width. */
+UBYTE ui_text_wrapped_lines(void) BANKED {
+    UBYTE * p = ui_text_data;
+    UBYTE lines = 1, width = 0, printable;
+    UWORD wrap_px = (UWORD)text_wrap_width << 3;
+
+    while (*p) {
+        UBYTE ch = *p++;
+        printable = 1;
+        switch (ch) {
+            case 0x01: case 0x02: case 0x06: case 0x07: case 0x08: case 0x0b:
+                p++;
+                printable = 0;
+                break;
+            case 0x03: case 0x04:
+                p += 2;
+                width = 0;
+                printable = 0;
+                break;
+            case 0x05:
+                ch = *p++;
+                break;
+            case 0x09:
+                printable = 0;
+                break;
+            case '\n':
+            case '\r':
+                lines++;
+                width = 0;
+                printable = 0;
+                break;
+            default:
+                break;
+        }
+        if (printable) {
+            UBYTE gw = ui_glyph_width(ch);
+            if (wrap_px && width && ((UWORD)width + gw > wrap_px)) {
+                lines++;
+                width = gw;
+            } else {
+                width += gw;
+            }
+        }
+    }
+    return lines;
+}
+#endif
+
 inline void ui_set_tile(UBYTE * addr, UBYTE tile, UBYTE bank) {
 #ifdef __ia16__
     ui_set_tile_banked(addr, tile, bank);
@@ -337,6 +409,25 @@ inline void ui_set_tile(UBYTE * addr, UBYTE tile, UBYTE bank) {
 #endif
 }
 
+/* Move to the next text row.  `scroll` enables the auto-scroll area, the
+ * same behaviour as the \r control code. */
+static void ui_text_next_line(UBYTE scroll) {
+    if (scroll && ((ui_dest_ptr + 32u) > (UBYTE *)((((UWORD)text_scroll_addr + ((UWORD)text_scroll_height << 5)) & 0xFFE0) - 1))) {
+        scroll_rect(text_scroll_addr, text_scroll_width, text_scroll_height, text_scroll_fill);
+#ifdef CGB
+        if (_is_CGB) {
+            VBK_REG = VBK_ATTRIBUTES;
+            scroll_rect(text_scroll_addr, text_scroll_width, text_scroll_height, overlay_priority | (text_palette & 0x07u));
+            VBK_REG = VBK_TILES;
+        }
+#endif
+        ui_dest_ptr = ui_dest_base;
+    } else {
+        ui_dest_ptr = ui_dest_base += 32u;
+    }
+    if (vwf_current_offset) ui_print_reset();
+}
+
 UBYTE ui_draw_text_buffer_char(void) BANKED {
     static UBYTE current_font_idx, current_text_bkg_fill, current_vwf_direction, current_text_ff_joypad, current_text_draw_speed;
 
@@ -352,6 +443,9 @@ UBYTE ui_draw_text_buffer_char(void) BANKED {
         // reset to first line
         // current char pointer
         ui_text_ptr = ui_text_data;
+#ifdef __ia16__
+        ui_line_width = 0;
+#endif
         // VRAM destination
         if ((text_options & TEXT_OPT_PRESERVE_POS) == 0) {
             ui_dest_base = text_render_base_addr + 32 + 1;                  // gotoxy(1,1)
@@ -399,6 +493,9 @@ UBYTE ui_draw_text_buffer_char(void) BANKED {
                 // gotoxy
                 ui_dest_ptr = ui_dest_base = text_render_base_addr + (*++ui_text_ptr - 1u) + (*++ui_text_ptr - 1u) * 32u;
                 if (vwf_current_offset) ui_print_reset();
+#ifdef __ia16__
+                ui_line_width = 0;
+#endif
                 break;
             case 0x04: {
                 // relative gotoxy
@@ -408,6 +505,9 @@ UBYTE ui_draw_text_buffer_char(void) BANKED {
                 if (dy > 0) dy--;
                 ui_dest_base = ui_dest_ptr += dx + dy * 32u;
                 if (vwf_current_offset) ui_print_reset();
+#ifdef __ia16__
+                ui_line_width = 0;
+#endif
                 break;
             }
             case 0x06:
@@ -447,34 +547,36 @@ UBYTE ui_draw_text_buffer_char(void) BANKED {
                 break;
             case '\n':  // 0x0a
                 // new line
-                ui_dest_ptr = ui_dest_base += 32u;
-                if (vwf_current_offset) ui_print_reset();
+                ui_text_next_line(FALSE);
+#ifdef __ia16__
+                ui_line_width = 0;
+#endif
                 break;
             case 0x0b:
                 text_palette = (((*++ui_text_ptr) - 1u) & 0x07u);
                 break;
             case '\r':  // 0x0d
                 // new line and scroll the text area
-                if ((ui_dest_ptr + 32u) > (UBYTE *)((((UWORD)text_scroll_addr + ((UWORD)text_scroll_height << 5)) & 0xFFE0) - 1)) {
-                    scroll_rect(text_scroll_addr, text_scroll_width, text_scroll_height, text_scroll_fill);
-#ifdef CGB
-                    if (_is_CGB) {
-                        VBK_REG = VBK_ATTRIBUTES;
-                        scroll_rect(text_scroll_addr, text_scroll_width, text_scroll_height, overlay_priority | (text_palette & 0x07u));
-                        VBK_REG = VBK_TILES;
-                    }
+                ui_text_next_line(TRUE);
+#ifdef __ia16__
+                ui_line_width = 0;
 #endif
-                    ui_dest_ptr = ui_dest_base;
-                } else {
-                    ui_dest_ptr = ui_dest_base += 32u;
-                }
-                if (vwf_current_offset) ui_print_reset();
                 break;
             case 0x05:
                 // escape symbol
                 ui_text_ptr++;
                 // fall down to default
             default:
+#ifdef __ia16__
+                if (text_wrap_width && (vwf_direction == UI_PRINT_LEFTTORIGHT)) {
+                    UBYTE gw = ui_glyph_width(*ui_text_ptr);
+                    if (ui_line_width && ((UWORD)ui_line_width + gw > ((UWORD)text_wrap_width << 3))) {
+                        ui_text_next_line(TRUE);
+                        ui_line_width = 0;
+                    }
+                    ui_line_width += gw;
+                }
+#endif
                 if (ui_print_render(*ui_text_ptr)) {
                     ui_set_tile(ui_dest_ptr, ui_prev_tile, ui_prev_tile_bank);
                     if (vwf_direction == UI_PRINT_LEFTTORIGHT)  ui_dest_ptr++; else ui_dest_ptr--;

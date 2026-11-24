@@ -199,5 +199,8 @@ const SCRIPT_CMD script_cmds[] = {
     {vm_actor_set_anim_moving,          BANK(VM_ACTOR),         2}, // 0x95
 
     // WonderSwan Color display orientation
-    {vm_set_orientation,                BANK(VM_GAMEBOY),       1}  // 0x96
+    {vm_set_orientation,                BANK(VM_GAMEBOY),       1}, // 0x96
+
+    // WonderSwan Color runtime dialogue/menu layout
+    {vm_overlay_text_layout,            BANK(VM_UI),            7}  // 0x97
 };

@@ -1,0 +1,50 @@
+[
+  {
+    "file": "scenes/players_house/scene.gbsres",
+    "path": "script.-",
+    "value": {
+      "id": "c38-ui-dialogue",
+      "command": "EVENT_TEXT",
+      "args": {
+        "text": [
+          "Hello there.\nWelcome back.\nThe shop is open."
+        ],
+        "avatarId": ""
+      },
+      "__type": "event"
+    }
+  },
+  {
+    "file": "scenes/players_house/scene.gbsres",
+    "path": "script.-",
+    "value": {
+      "id": "c38-ui-choice",
+      "command": "EVENT_CHOICE",
+      "args": {
+        "variable": "L0",
+        "trueText": "Yes",
+        "falseText": "No"
+      },
+      "__type": "event"
+    }
+  },
+  {
+    "file": "scenes/players_house/scene.gbsres",
+    "path": "script.-",
+    "value": {
+      "id": "c38-ui-menu",
+      "command": "EVENT_MENU",
+      "args": {
+        "variable": "L0",
+        "items": 3,
+        "option1": "Apple",
+        "option2": "Pear",
+        "option3": "Plum",
+        "layout": "menu",
+        "cancelOnLastOption": false,
+        "cancelOnB": true
+      },
+      "__type": "event"
+    }
+  }
+]

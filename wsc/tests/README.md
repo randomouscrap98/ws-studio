@@ -257,6 +257,26 @@ The keypad values used by the input tests correspond to the libws
   frame is the town without the window. `choice-cancel` presses B; the
   result is 0. All three check `vm_last_unimplemented_opcode == 0`.
 
+- `ui-224-dialogue` / `ui-224-choice` / `ui-224-menu`: boot the C38 scenes
+  (Sample Town background, no actors) at the native 224 px width. The scripts
+  call `VM_OVERLAY_TEXT_LAYOUT` instead of the compiler's 20x18
+  clear/move/scroll sequence, so the engine wraps at the 26-column text area
+  and anchors the box to the 18-row bottom edge. The dialogue text contains
+  `%d` with `VAR_QUEST10 = 32767`; the resulting 50-character line wraps at
+  the runtime width (this is the long-variable-value check). The choice and
+  menu boxes are placed by the same opcode. `wsc/tools/text_oracle.py
+  --mode c38-*` is the independent reference: it counts wrapped lines from
+  the exported VWF width table, sizes the box, renders the frame and glyph
+  tiles and, for the menu, uses the runtime half-width origin.
+- `ui-vertical-dialogue` / `ui-vertical-choice` / `ui-vertical-menu`: the
+  same three scenes with `"orientation": "vertical"` (144x224). The oracle
+  renders the logical portrait frame and rotates it to the physical 224x144
+  image with `physical (x, y) = (223 - logical_y, logical_x)`, matching the
+  C35 HAL mapping.
+- `wsc/tools/text_cost.py` is the C38 print-cost benchmark (boot id 25): it
+  prints a 224-character text ten times at instant speed and reports the
+  emulator frames between the start and completion markers.
+
 - `tiles-big`: boots `gamerom` with `boot: c18-big`, a generated 16x18 background with
   264 unique bank-0 tiles, a 4-tile `cgb_tileset` and attribute-bit-3
   cells. The reference (`c18_oracle.py --mode big`) has its own copy of the

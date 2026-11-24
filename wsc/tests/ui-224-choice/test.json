@@ -1,0 +1,30 @@
+{
+  "rom": "gamerom/gamerom.wsc",
+  "elf": "gamerom/build/gamerom.elf",
+  "build": "gamerom",
+  "frames": 150,
+  "reference": {
+    "script": "tools/text_oracle.py",
+    "args": [
+      "--mode",
+      "c38-choice",
+      "--frames",
+      "150"
+    ],
+    "precision": "exact"
+  },
+  "ram": [
+    {
+      "symbol": "text_drawn",
+      "size": 1,
+      "equals": "0x01"
+    }
+  ],
+  "boot": "c38-choice",
+  "marker": {
+    "symbol": "wsc_test_marker",
+    "size": 1,
+    "equals": "0x02",
+    "timeout": 600
+  }
+}

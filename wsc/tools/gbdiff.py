@@ -150,9 +150,38 @@ STATE_FIELDS = {
     "adv_camera_deadzone_y": 1,
     "adv_camera_transitioning": 1,
     "adv_push_timer": 1,
+    # Overlay/text renderer state (wsc/tools/gbdiff.py compare.textBytes and
+    # compare.vwfBytes read the text buffer and the in-flight VWF tile).
+    "win_pos_x": 1,
+    "win_pos_y": 1,
+    "win_dest_pos_x": 1,
+    "win_dest_pos_y": 1,
+    "text_drawn": 1,
+    "text_draw_speed": 1,
+    "current_text_speed": 1,
+    "text_ff": 1,
+    "text_bkg_fill": 1,
+    "vwf_current_mask": 1,
+    "vwf_current_rotate": 1,
+    "vwf_direction": 1,
+    "vwf_current_font_idx": 1,
 }
 
 CAMERA_FIELDS = ("camera_x", "camera_y", "scroll_x", "scroll_y")
+
+# Overlay/text fields.  With compare.uiWhenSettled these are compared only on
+# ticks where both sides are settled (window at its destination, text drawn)
+# and the state is stable through the next sample.  The WSC HAL returns from
+# wait_vblank on the first line after the libretro frame boundary (C12a), so
+# work done after a modal wait (loading/laying out the next box) is sampled
+# one frame later on WSC than on the GB; the settled rule compares the layout
+# result instead of that trace phase.
+UI_STATE_FIELDS = frozenset({
+    "win_pos_x", "win_pos_y", "win_dest_pos_x", "win_dest_pos_y",
+    "text_drawn", "text_draw_speed", "current_text_speed", "text_ff",
+    "text_bkg_fill", "vwf_current_mask", "vwf_current_rotate",
+    "vwf_direction", "vwf_current_font_idx",
+})
 
 # parallax_row_t is six bytes on both toolchains (all members are 8-bit).
 PARALLAX_ROW_SIZE = 6
@@ -1046,6 +1075,41 @@ def expected_scroll(gb, rect, width, height, axis):
     return clamp(center - half, low, limit)
 
 
+def ui_settled_ticks(gb, wsc, ticks):
+    """Ticks whose overlay/text state is settled and stable on both sides.
+
+    The trace samples right after game_time changes.  The GB core runs the
+    post-wait part of a modal loop inside the same frame; the WSC HAL waits
+    until line 145 (C12a), so that part is sampled one frame later.  A tick
+    is comparable only when both windows are at their destination with the
+    text drawn and the same state is still present at the next sample, which
+    excludes those transient phase ticks.
+    """
+
+    def state(side, tick):
+        side.set_tick(tick)
+        return (side.state_field("win_pos_x"),
+                side.state_field("win_pos_y"),
+                side.state_field("win_dest_pos_x"),
+                side.state_field("win_dest_pos_y"),
+                side.state_field("text_drawn"))
+
+    def settled(value):
+        return (value[0] == value[2] and value[1] == value[3] and
+                value[4] == 1)
+
+    result = set()
+    for index, tick in enumerate(ticks[:-1]):
+        next_tick = ticks[index + 1]
+        gb_state = state(gb, tick)
+        wsc_state = state(wsc, tick)
+        if (settled(gb_state) and settled(wsc_state) and
+                gb_state == state(gb, next_tick) and
+                wsc_state == state(wsc, next_tick)):
+            result.add(tick)
+    return result
+
+
 def compare_traces(config, mode, gb, wsc):
     ticks = sorted(set(gb.trace.records) & set(wsc.trace.records))
     if not ticks:
@@ -1072,6 +1136,12 @@ def compare_traces(config, mode, gb, wsc):
     parallax_fields = fields.get("parallaxFields", ())
     projectile_fields = fields.get("projectileFields", ())
     variable_indices = fields.get("variableIndices", ())
+    text_bytes = fields.get("textBytes", 0)
+    vwf_bytes = fields.get("vwfBytes", 0)
+    ui_when_settled = bool(fields.get("uiWhenSettled", False))
+    ui_ticks = None
+    if ui_when_settled or text_bytes:
+        ui_ticks = ui_settled_ticks(gb, wsc, ticks) if ui_when_settled else None
     skip_actor_fields = excluded_actor_fields(config)
     skip_phase = mode != 160 and skip_viewport_animation_phase(config)
     phase_actors = set()
@@ -1089,6 +1159,9 @@ def compare_traces(config, mode, gb, wsc):
         wsc.set_tick(tick)
 
         for field in player_fields:
+            if (ui_ticks is not None and field in UI_STATE_FIELDS
+                    and tick not in ui_ticks):
+                continue
             if field == "player_moving":
                 a, b = gb.player_moving(), wsc.player_moving()
             elif field in STATE_FIELDS:
@@ -1177,6 +1250,32 @@ def compare_traces(config, mode, gb, wsc):
             compared += 1
             if a != b:
                 return (tick, "variable[{}]".format(index), a, b, compared)
+
+        if text_bytes and (ui_ticks is None or tick in ui_ticks):
+            # The pinned GB engine does not export the text cursor pointer,
+            # so compare the formatted text buffer itself (up to NUL) and the
+            # in-flight VWF tile state.
+            gb_base = gb.symbol("ui_text_data")
+            wsc_base = wsc.symbol("ui_text_data")
+            for index in range(min(text_bytes, 256)):
+                a = gb.trace.u8(gb_base + index)
+                b = wsc.trace.u8(wsc_base + index)
+                compared += 1
+                if a != b:
+                    return (tick, "text[{}]".format(index), a, b, compared)
+                if a == 0 and b == 0:
+                    break
+
+        if vwf_bytes:
+            gb_base = gb.symbol("vwf_tile_data")
+            wsc_base = wsc.symbol("vwf_tile_data")
+            for index in range(min(vwf_bytes, 32)):
+                a = gb.trace.u8(gb_base + index)
+                b = wsc.trace.u8(wsc_base + index)
+                compared += 1
+                if a != b:
+                    return (tick, "vwf_tile[{}]".format(index), a, b,
+                            compared)
 
         if projectile_fields:
             gb_projectiles = gb.projectiles()

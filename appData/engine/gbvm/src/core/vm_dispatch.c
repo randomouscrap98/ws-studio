@@ -1221,6 +1221,21 @@ UBYTE vm_dispatch_step(SCRIPT_CTX *CTX) {
         return 1;
       }
 #endif
+#if defined(__ia16__) && defined(GBVM_ENGINE_HANDLERS)
+      case 0x97: { /* vm_overlay_text_layout */
+        const UBYTE FAR *p = CTX->PC + 1;
+    INT8 a_speed = (INT8)vm_fetch8(&p);
+    UBYTE a_max_height = vm_fetch8(&p);
+    UBYTE a_min_height = vm_fetch8(&p);
+    UBYTE a_text_height = vm_fetch8(&p);
+    UBYTE a_text_y = vm_fetch8(&p);
+    UBYTE a_text_x = vm_fetch8(&p);
+    UBYTE a_flags = vm_fetch8(&p);
+        CTX->PC = p;
+        vm_overlay_text_layout(CTX, a_flags, a_text_x, a_text_y, a_text_height, a_min_height, a_max_height, a_speed);
+        return 1;
+      }
+#endif
       default:
 #if !defined(__ia16__)
         fprintf(stderr, "vm: unimplemented opcode 0x%02X\n", op);

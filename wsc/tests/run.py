@@ -40,6 +40,10 @@ BOOT_SCENES = {
     "pointnclick": 17,
     "save-point": 18,
     "title": 19,
+    "c38-dialogue": 22,
+    "c38-choice": 23,
+    "c38-menu": 24,
+    "c38-cost": 25,
 }
 
 # Sections that wf-wswantool places in IRAM, which is what wsrun's system-RAM
@@ -231,6 +235,18 @@ def run_wsrun(test_dir, out_dir, spec, sram_dir=None):
         if boot not in BOOT_SCENES:
             raise TestError("unknown boot scene {!r}".format(boot))
         argv.extend(["--boot-id", str(BOOT_SCENES[boot])])
+
+    orientation = spec.get("orientation")
+    if orientation is not None:
+        if orientation not in ("horizontal", "vertical"):
+            raise TestError("orientation must be 'horizontal' or 'vertical'")
+        argv.extend(["--orientation", orientation])
+
+    screen_width = spec.get("screen_width")
+    if screen_width is not None:
+        if screen_width not in (160, 224):
+            raise TestError("screen_width must be 160 or 224")
+        argv.extend(["--screen-width", str(screen_width)])
 
     marker = spec.get("marker")
     if marker is not None:

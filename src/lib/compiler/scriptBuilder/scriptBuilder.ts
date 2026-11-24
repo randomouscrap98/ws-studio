@@ -1160,6 +1160,8 @@ class ScriptBuilder extends ScriptBuilderBase {
     closeDelayFrames = 0,
   ) => {
     const { scene } = this.options;
+    const wsc = this.options.wsc;
+    const closedY = wsc ? 0xff : 18; // .MENU_CLOSED_Y on WSC
     const input: string[] = Array.isArray(inputText) ? inputText : [inputText];
 
     const overlayInSpeed =
@@ -1212,42 +1214,72 @@ class ScriptBuilder extends ScriptBuilderBase {
         }
       }
 
-      if (clearPrevious) {
-        this._overlayClear(
-          0,
-          0,
-          20,
-          textBoxHeight,
-          ".UI_COLOR_WHITE",
-          showFrame,
-          false,
-        );
-      }
-
-      // Animate first dialogue window of sequence on screen
-      if (textIndex === 0) {
-        this._overlayMoveTo(
-          0,
-          renderOnTop ? textBoxHeight : 18,
-          ".OVERLAY_SPEED_INSTANT",
-        );
-        this._overlayMoveTo(0, textBoxY, overlayInSpeed);
-
-        this._overlaySetScroll(
-          textX + (avatarId ? 2 : 0),
-          textY,
-          (showFrame ? 19 : 20) - (avatarId ? 2 : 0) - textX,
-          textHeight,
-          ".UI_COLOR_WHITE",
-        );
-      }
-
       const decoratedText = `${this._getAvatarCode(
         avatarIndex,
       )}${textPosSequence}${this._injectScrollCode(text, textHeight)}`;
 
-      this._setTextLayer(".TEXT_LAYER_WIN");
-      this._loadAndDisplayText(decoratedText);
+      if (wsc) {
+        this._setTextLayer(".TEXT_LAYER_WIN");
+        // The engine wraps and places the box from this layout intent. It
+        // runs after the text load so the wrapped line count is known.
+        const layoutFlags: string[] = [];
+        if (showFrame) {
+          layoutFlags.push(".UI_TEXT_FRAME");
+        }
+        if (avatarIndex !== undefined) {
+          layoutFlags.push(".UI_TEXT_AVATAR");
+        }
+        if (clearPrevious) {
+          layoutFlags.push(".UI_TEXT_CLEAR");
+        }
+        if (renderOnTop) {
+          layoutFlags.push(".UI_TEXT_TOP");
+        }
+        layoutFlags.push(textIndex === 0 ? ".UI_TEXT_JUMP" : ".UI_TEXT_STATIC");
+        this._loadAndDisplayText(decoratedText, [], () => {
+          this._overlayTextLayout(
+            layoutFlags,
+            textX,
+            textY,
+            textHeight,
+            minHeight,
+            maxHeight,
+            overlayInSpeed,
+          );
+        });
+      } else {
+        if (clearPrevious) {
+          this._overlayClear(
+            0,
+            0,
+            20,
+            textBoxHeight,
+            ".UI_COLOR_WHITE",
+            showFrame,
+            false,
+          );
+        }
+
+        // Animate first dialogue window of sequence on screen
+        if (textIndex === 0) {
+          this._overlayMoveTo(
+            0,
+            renderOnTop ? textBoxHeight : 18,
+            ".OVERLAY_SPEED_INSTANT",
+          );
+          this._overlayMoveTo(0, textBoxY, overlayInSpeed);
+
+          this._overlaySetScroll(
+            textX + (avatarId ? 2 : 0),
+            textY,
+            (showFrame ? 19 : 20) - (avatarId ? 2 : 0) - textX,
+            textHeight,
+            ".UI_COLOR_WHITE",
+          );
+        }
+        this._setTextLayer(".TEXT_LAYER_WIN");
+        this._loadAndDisplayText(decoratedText);
+      }
 
       if (isModal) {
         const waitFlags: ScriptBuilderOverlayWaitFlag[] = [
@@ -1286,7 +1318,7 @@ class ScriptBuilder extends ScriptBuilderBase {
         if (isModal) {
           this._overlayMoveTo(
             0,
-            renderOnTop ? textBoxHeight : 18,
+            wsc ? closedY : renderOnTop ? textBoxHeight : 18,
             overlayOutSpeed,
           );
           this._overlayWait(true, [".UI_WAIT_WINDOW", ".UI_WAIT_TEXT"]);
@@ -1296,7 +1328,7 @@ class ScriptBuilder extends ScriptBuilderBase {
 
     // Reset scanline when rendering on top (as long as it wasn't non-modal)
     if (isModal && renderOnTop) {
-      this._overlayMoveTo(0, 18, ".OVERLAY_SPEED_INSTANT");
+      this._overlayMoveTo(0, closedY, ".OVERLAY_SPEED_INSTANT");
       this._idle();
       this._setMemUInt8("overlay_cut_scanline", ".ARG0");
     }
@@ -1428,6 +1460,8 @@ class ScriptBuilder extends ScriptBuilderBase {
     variable: ScriptBuilderVariable,
     args: { trueText: string; falseText: string },
   ) => {
+    const wsc = this.options.wsc;
+    const closedY = wsc ? 0xff : 18; // .MENU_CLOSED_Y on WSC
     const variableAlias = this.getVariableAlias(variable);
     const trueText = args.trueText || "Choice A";
     const falseText = args.falseText || "Choice B";
@@ -1445,15 +1479,30 @@ class ScriptBuilder extends ScriptBuilderBase {
       dest = menuResultRef;
     }
 
-    this._overlayClear(0, 0, 20, numLines + 2, ".UI_COLOR_WHITE", true, true);
-    this._overlayMoveTo(0, 18 - numLines - 2, ".OVERLAY_IN_SPEED");
-    this._setTextLayer(".TEXT_LAYER_WIN");
-    this._loadAndDisplayText(choiceText);
+    if (wsc) {
+      this._setTextLayer(".TEXT_LAYER_WIN");
+      this._loadAndDisplayText(choiceText, [], () => {
+        this._overlayTextLayout(
+          [".UI_TEXT_FRAME", ".UI_TEXT_CLEAR"],
+          2,
+          1,
+          numLines,
+          numLines + 2,
+          numLines + 2,
+          ".OVERLAY_IN_SPEED",
+        );
+      });
+    } else {
+      this._overlayClear(0, 0, 20, numLines + 2, ".UI_COLOR_WHITE", true, true);
+      this._overlayMoveTo(0, 18 - numLines - 2, ".OVERLAY_IN_SPEED");
+      this._setTextLayer(".TEXT_LAYER_WIN");
+      this._loadAndDisplayText(choiceText);
+    }
     this._overlayWait(true, [".UI_WAIT_WINDOW", ".UI_WAIT_TEXT"]);
     this._choice(dest, [".UI_MENU_LAST_0", ".UI_MENU_CANCEL_B"], 2);
     this._menuItem(1, 1, 0, 0, 0, 2);
     this._menuItem(1, 2, 0, 0, 1, 0);
-    this._overlayMoveTo(0, 18, ".OVERLAY_OUT_SPEED");
+    this._overlayMoveTo(0, closedY, ".OVERLAY_OUT_SPEED");
     this._overlayWait(true, [".UI_WAIT_WINDOW", ".UI_WAIT_TEXT"]);
 
     if (this._isIndirectVariable(variable)) {
@@ -1470,6 +1519,8 @@ class ScriptBuilder extends ScriptBuilderBase {
     cancelOnLastOption = false,
     cancelOnB = false,
   ) => {
+    const wsc = this.options.wsc;
+    const closedY = wsc ? 0xff : 18; // .MENU_CLOSED_Y on WSC
     const variableAlias = this.getVariableAlias(variable);
     const optionsText = options.map(
       (option, index) => textCodeSetFont(0) + (option || `Item ${index + 1}`),
@@ -1507,13 +1558,32 @@ class ScriptBuilder extends ScriptBuilderBase {
       dest = menuResultRef;
     }
 
-    this._overlayClear(0, 0, 20 - x, height + 2, ".UI_COLOR_WHITE", true, true);
-    if (layout === "menu") {
-      this._overlayMoveTo(10, 18, ".OVERLAY_SPEED_INSTANT");
+    if (wsc) {
+      this._setTextLayer(".TEXT_LAYER_WIN");
+      const layoutFlags = [".UI_TEXT_FRAME", ".UI_TEXT_CLEAR", ".UI_TEXT_JUMP"];
+      if (layout === "menu") {
+        layoutFlags.push(".UI_TEXT_MENU");
+      }
+      this._loadAndDisplayText(menuText, [], () => {
+        this._overlayTextLayout(
+          layoutFlags,
+          2,
+          1,
+          height,
+          height + 2,
+          height + 2,
+          ".OVERLAY_IN_SPEED",
+        );
+      });
+    } else {
+      this._overlayClear(0, 0, 20 - x, height + 2, ".UI_COLOR_WHITE", true, true);
+      if (layout === "menu") {
+        this._overlayMoveTo(10, 18, ".OVERLAY_SPEED_INSTANT");
+      }
+      this._overlayMoveTo(x, 18 - height - 2, ".OVERLAY_IN_SPEED");
+      this._setTextLayer(".TEXT_LAYER_WIN");
+      this._loadAndDisplayText(menuText);
     }
-    this._overlayMoveTo(x, 18 - height - 2, ".OVERLAY_IN_SPEED");
-    this._setTextLayer(".TEXT_LAYER_WIN");
-    this._loadAndDisplayText(menuText);
     this._overlayWait(true, [".UI_WAIT_WINDOW", ".UI_WAIT_TEXT"]);
     this._choice(dest, choiceFlags, numLines);
 
@@ -1551,10 +1621,14 @@ class ScriptBuilder extends ScriptBuilderBase {
       }
     }
 
-    this._overlayMoveTo(x, 18, ".OVERLAY_OUT_SPEED");
+    this._overlayMoveTo(
+      wsc ? (layout === "menu" ? 0xff : 0) : x,
+      closedY,
+      ".OVERLAY_OUT_SPEED",
+    );
     this._overlayWait(true, [".UI_WAIT_WINDOW", ".UI_WAIT_TEXT"]);
     if (layout === "menu") {
-      this._overlayMoveTo(0, 18, ".OVERLAY_SPEED_INSTANT");
+      this._overlayMoveTo(0, closedY, ".OVERLAY_SPEED_INSTANT");
     }
 
     if (this._isIndirectVariable(variable)) {
@@ -1568,7 +1642,7 @@ class ScriptBuilder extends ScriptBuilderBase {
     this._addComment("Close Non-Modal Dialogue");
     this._overlayMoveTo(
       0,
-      18,
+      this.options.wsc ? 0xff : 18,
       Number(speed) === -3 ? ".OVERLAY_SPEED_INSTANT" : speed,
     );
     this._idle();

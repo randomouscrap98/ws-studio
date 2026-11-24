@@ -1834,3 +1834,33 @@ OP_VM_SET_ORIENTATION   = 0x96
 .macro VM_SET_ORIENTATION ORIENTATION
         .db OP_VM_SET_ORIENTATION, #<ORIENTATION
 .endm
+
+OP_VM_OVERLAY_TEXT_LAYOUT = 0x97
+.UI_TEXT_FRAME          = 0x01
+.UI_TEXT_AVATAR         = 0x02
+.UI_TEXT_CLEAR          = 0x04
+.UI_TEXT_TOP            = 0x08
+.UI_TEXT_MENU           = 0x10
+.UI_TEXT_JUMP           = 0x20
+.UI_TEXT_STATIC         = 0x40
+;-- Lays out a standard dialogue, choice or menu box from the loaded text.
+;-- The engine wraps at the runtime logical width, sizes the box from the
+;-- wrapped line count and anchors it to the real screen height.  Emitted
+;-- after VM_LOAD_TEXT and before VM_DISPLAY_TEXT.  WonderSwan Color only.
+; @param FLAGS Layout intent bits:
+;   `.UI_TEXT_FRAME`  - draw the dialogue frame.
+;   `.UI_TEXT_AVATAR` - reserve the two avatar columns.
+;   `.UI_TEXT_CLEAR`  - clear the box area before drawing.
+;   `.UI_TEXT_TOP`    - anchor the box to the top edge (bottom otherwise).
+;   `.UI_TEXT_MENU`   - place the box on the right half of the screen.
+;   `.UI_TEXT_JUMP`   - jump off-screen before the move-in animation.
+;   `.UI_TEXT_STATIC` - keep the current window position (no move).
+; @param TEXT_X Left text inset in tiles.
+; @param TEXT_Y Top text inset in tiles.
+; @param TEXT_HEIGHT Auto-scroll rows.
+; @param MIN_HEIGHT Smallest box height in tiles.
+; @param MAX_HEIGHT Largest box height in tiles.
+; @param SPEED Move-in speed (`.OVERLAY_IN_SPEED` for the text speed).
+.macro VM_OVERLAY_TEXT_LAYOUT FLAGS, TEXT_X, TEXT_Y, TEXT_HEIGHT, MIN_HEIGHT, MAX_HEIGHT, SPEED
+        .db OP_VM_OVERLAY_TEXT_LAYOUT, #<SPEED, #<MAX_HEIGHT, #<MIN_HEIGHT, #<TEXT_HEIGHT, #<TEXT_Y, #<TEXT_X, #<FLAGS
+.endm

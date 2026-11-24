@@ -1,0 +1,54 @@
+{
+  "name": "ui-layout",
+  "description": "Player's House scene script: a two-line dialogue, a yes/no choice and a right-half menu. At 160 px the WSC runtime layout must match the GB compiler's 20x18 layout exactly, including the overlay position and text state.",
+  "variant": "ui-layout",
+  "screenWidth": 160,
+  "ticks": 700,
+  "frames": 16000,
+  "marker_timeout": 2000,
+  "input": "inputs/ui-layout.txt",
+  "gb": {
+    "startSceneId": "c22cad6f-1191-4623-911d-1ec9a7b52fe6",
+    "startX": 10,
+    "startY": 10
+  },
+  "wsc": {
+    "bootId": 17,
+    "readySymbol": "wsc_test_marker"
+  },
+  "compare": {
+    "playerFields": [
+      "x",
+      "y",
+      "dir",
+      "flags",
+      "frame",
+      "animation",
+      "move_speed",
+      "player_moving",
+      "win_pos_x",
+      "win_pos_y",
+      "win_dest_pos_x",
+      "win_dest_pos_y",
+      "text_drawn",
+      "text_draw_speed",
+      "current_text_speed",
+      "text_ff",
+      "text_bkg_fill",
+      "vwf_current_mask",
+      "vwf_current_rotate",
+      "vwf_direction",
+      "vwf_current_font_idx"
+    ],
+    "actorFields": [
+      "x",
+      "y",
+      "dir",
+      "frame",
+      "animation",
+      "move_speed"
+    ],
+    "textBytes": 64,
+    "uiWhenSettled": true
+  }
+}

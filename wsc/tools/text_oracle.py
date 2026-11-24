@@ -214,12 +214,14 @@ def format_text(fmt, values):
 class TextRenderer:
     """The GB VWF buffer and tile-map writer, independent of engine code."""
 
-    def __init__(self, font, cells, fill=TEXT_BKG_FILL_W):
+    def __init__(self, font, cells, fill=TEXT_BKG_FILL_W, wrap_px=0):
         self.font = font
         self.cells = cells
         self.fill = fill
         self.direction = 0        # UI_PRINT_LEFTTORIGHT
         self.offset = 0
+        self.line_width = 0       # printed pixels on the current row
+        self.wrap_px = wrap_px    # C38 runtime wrap width, 0 = off
         self.tile_data = [fill] * 32
         self.current_tile = TEXT_BUFFER_START
         self.current_bank = 0
@@ -250,8 +252,19 @@ class TextRenderer:
         index = tile + (256 if bank else 0)
         self.cells[dest % (32 * 32)] = [index, UI_PALETTE, False, False]
 
+    def next_line(self):
+        """ui_text_next_line(FALSE): advance one row at the same column."""
+        self.dest_base = (self.dest_base + 32) & 0xFFFF
+        self.dest = self.dest_base
+        if self.offset:
+            self.reset()
+
     def put_glyph(self, letter):
         width = self.font.widths[letter]
+        if self.wrap_px and self.line_width and self.line_width + width > self.wrap_px:
+            self.next_line()
+            self.line_width = 0
+        self.line_width += width
         bitmap = self.font.bitmaps[letter]
         inverse = self.fill if (self.font.attr & FONT_VWF_1BIT) else 0
         if self.direction == 0:
@@ -287,9 +300,9 @@ class TextRenderer:
 
 
 class TextDecoder:
-    def __init__(self, font, cells):
+    def __init__(self, font, cells, wrap_px=0):
         self.font = font
-        self.renderer = TextRenderer(font, cells)
+        self.renderer = TextRenderer(font, cells, wrap_px=wrap_px)
         self.pos = 0
         self.drawn = False
         self.speed = 1
@@ -314,6 +327,7 @@ class TextDecoder:
                 x = data[self.pos + 1]
                 y = data[self.pos + 2]
                 r.dest = r.dest_base = (x - 1) + (y - 1) * 32
+                r.line_width = 0
                 if r.offset:
                     r.reset()
                 self.pos += 3
@@ -322,6 +336,7 @@ class TextDecoder:
                 dx = data[self.pos + 1] - 1 if data[self.pos + 1] else 0
                 dy = data[self.pos + 2] - 1 if data[self.pos + 2] else 0
                 r.dest = r.dest_base = (r.dest + dx + dy * 32) & 0xFFFF
+                r.line_width = 0
                 if r.offset:
                     r.reset()
                 self.pos += 3
@@ -341,15 +356,19 @@ class TextDecoder:
                 self.pos += 1
                 continue
             if ch == 0x0A:
-                r.dest = r.dest_base = (r.dest_base + 32) & 0xFFFF
-                if r.offset:
-                    r.reset()
+                r.next_line()
+                r.line_width = 0
                 self.pos += 1
                 continue
             if ch == 0x0B:
                 self.pos += 2
                 continue
             if ch == 0x0D:
+                # \r: new row with auto-scroll.  The C38 test texts are
+                # sized to stay inside the scroll area, so the scroll branch
+                # is not needed here.
+                r.next_line()
+                r.line_width = 0
                 self.pos += 1
                 continue
             if ch == 0x06:
@@ -430,12 +449,233 @@ def build_window_cells(height=4):
     return cells
 
 
+# --------------------------------------------------------------------------
+# C38: runtime dialogue/choice/menu layout
+#
+# Layout intent flags, matching include/ui.h.
+C38_SCENE = "scene_sample_town"
+C38_PLAYER_X = 48
+C38_PLAYER_Y = 80
+
+C38_FRAME = 0x01
+C38_AVATAR = 0x02
+C38_CLEAR = 0x04
+C38_TOP = 0x08
+C38_MENU = 0x10
+C38_JUMP = 0x20
+C38_STATIC = 0x40
+
+# The three C38 gamerom scripts (wsc/gamerom/src/script_c38_*.s).
+C38_MODES = {
+    "c38-dialogue": {
+        "text": (b"\x01\x01The ancient chest contains %d shiny gold pieces"
+                 b"\ninside it."),
+        "values": (32767,),
+        "flags": C38_FRAME | C38_CLEAR | C38_JUMP,
+        "text_x": 1,
+        "text_y": 1,
+        "text_height": 5,
+        "min_height": 4,
+        "max_height": 7,
+        "cursors": [],
+    },
+    "c38-choice": {
+        "text": (b"\x01\x01\x03\x03\x02Yes, take it"
+                 b"\x0a\x03\x03\x03No, leave it"),
+        "values": (),
+        "flags": C38_FRAME | C38_CLEAR,
+        "text_x": 2,
+        "text_y": 1,
+        "text_height": 2,
+        "min_height": 4,
+        "max_height": 4,
+        "cursors": [(1, 1)],
+    },
+    "c38-menu": {
+        "text": (b"\x01\x01\x03\x03\x02\x02\x01Apple\x0a"
+                 b"\x02\x01Pear\x0a\x02\x01Plum"),
+        "values": (),
+        "flags": C38_FRAME | C38_CLEAR | C38_MENU | C38_JUMP,
+        "text_x": 2,
+        "text_y": 1,
+        "text_height": 3,
+        "min_height": 5,
+        "max_height": 5,
+        "cursors": [(1, 1)],
+    },
+}
+
+
+def wrapped_line_count(data, font, wrap_px):
+    """Rows the text occupies at wrap_px, mirroring the engine scanner."""
+    lines, width, i = 1, 0, 0
+    while i < len(data):
+        ch = data[i]
+        i += 1
+        if ch == 0:
+            break
+        if ch in (0x01, 0x02, 0x06, 0x07, 0x08, 0x0B):
+            i += 1
+            continue
+        if ch in (0x03, 0x04):
+            i += 2
+            width = 0
+            continue
+        if ch == 0x05:
+            if i >= len(data):
+                break
+            ch = data[i]
+            i += 1
+        elif ch == 0x09:
+            continue
+        elif ch in (0x0A, 0x0D):
+            lines += 1
+            width = 0
+            continue
+        letter = font.recode[ch & font.mask] \
+            if (font.attr & FONT_RECODE) else ch
+        gw = font.widths[letter]
+        if wrap_px and width and width + gw > wrap_px:
+            lines += 1
+            width = gw
+        else:
+            width += gw
+    return lines
+
+
+def build_c38_box(box_w, box_h):
+    cells = [[0, 0, False, False] for _ in range(32 * 32)]
+
+    def put(x, y, tile):
+        if 0 <= x < 32 and 0 <= y < 32:
+            cells[y * 32 + x] = [tile, UI_PALETTE, False, False]
+
+    for x in range(box_w):
+        put(x, 0, UI_FRAME_TILE if x == 0 else
+            (UI_FRAME_TILE + 2 if x == box_w - 1 else UI_FRAME_TILE + 1))
+        put(x, box_h - 1, UI_FRAME_TILE + 6 if x == 0 else
+            (UI_FRAME_TILE + 8 if x == box_w - 1 else UI_FRAME_TILE + 7))
+    for y in range(1, box_h - 1):
+        put(0, y, UI_FRAME_TILE + 3)
+        for x in range(1, box_w - 1):
+            put(x, y, UI_FRAME_TILE + 4)
+        put(box_w - 1, y, UI_FRAME_TILE + 5)
+    return cells
+
+
+def rotate_logical_to_physical(logical, logical_w, logical_h, out_path):
+    """Physical (x, y) = (logical_h - 1 - logical_y, logical_x), see C35."""
+    width, height = logical_h, logical_w
+    out = bytearray(width * height * 3)
+    for py in range(height):
+        lx = py
+        for px in range(width):
+            ly = (logical_h - 1) - px
+            si = (ly * logical_w + lx) * 3
+            di = (py * width + px) * 3
+            out[di:di + 3] = logical[si:si + 3]
+    Path(out_path).write_bytes(out)
+
+
+def build_c38(export, project, mode, screen_w, screen_h, orientation,
+              start_dir, frames, out, cells_out=None):
+    layout = C38_MODES[mode]
+    font = Font(export)
+    fmt = layout["text"]
+    text = format_text(fmt, layout["values"])
+    flags = layout["flags"]
+    frame = 1 if flags & C38_FRAME else 0
+    screen_tiles_w = screen_w // 8
+    screen_tiles_h = screen_h // 8
+    box_x = (screen_tiles_w // 2) if flags & C38_MENU else 0
+    box_w = screen_tiles_w - box_x
+    text_x = layout["text_x"]
+    text_y = layout["text_y"]
+    wrap_cols = box_w - frame - text_x
+    wrap_px = max(1, wrap_cols) * 8
+    lines = wrapped_line_count(text, font, wrap_px)
+    box_h = min(lines, layout["text_height"]) + text_y + frame
+    box_h = max(box_h, layout["min_height"])
+    box_h = min(box_h, layout["max_height"])
+    if lines > layout["text_height"]:
+        raise boot_oracle.OracleError(
+            "{} wraps to {} rows, above the {} row scroll area".format(
+                mode, lines, layout["text_height"]))
+    if box_h > screen_tiles_h:
+        raise boot_oracle.OracleError(
+            "{} box {} rows does not fit the screen".format(mode, box_h))
+
+    cells = build_c38_box(box_w, box_h)
+    decoder = TextDecoder(font, cells, wrap_px=wrap_px)
+    renderer = decoder.run(text)
+    for cx, cy in layout["cursors"]:
+        cells[cy * 32 + cx] = [UI_CURSOR_TILE, UI_PALETTE, False, False]
+
+    _scene, _bg, _actors, scenario, _expected = boot_oracle.build_scene(
+        export, project, C38_SCENE, C38_PLAYER_X, C38_PLAYER_Y, start_dir,
+        frames, effects={}, final={}, screen_w=screen_w, screen_h=screen_h)
+    # The scripts hide the player actor and the room has no actors.
+    scenario["sprites"] = []
+    scenario["sprite_groups"] = []
+
+    base_tiles = scenario["bg_tiles"]
+    tiles = ui_tiles(export)
+    tiles.update(renderer.tiles)
+    limit = max(tiles) + 1
+    if len(base_tiles) < limit:
+        base_tiles.extend([[0] * 16] * (limit - len(base_tiles)))
+    for index, data in tiles.items():
+        base_tiles[index] = data
+
+    window_x = box_x * 8
+    window_y = (screen_tiles_h - box_h) * 8
+    scenario["window"] = {
+        "x": window_x,
+        "y": window_y,
+        "width": box_w * 8,
+        "height": box_h * 8,
+        "scroll_x": (-window_x) & 0xFF,
+        "scroll_y": (-window_y) & 0xFF,
+        "cells": cells,
+    }
+
+    if cells_out:
+        Path(cells_out).write_text(__import__("json").dumps(
+            {"cells": cells,
+             "tiles": {str(k): v for k, v in renderer.tiles.items()},
+             "rows": lines,
+             "box": [box_x, box_h, box_w],
+             "wrap_px": wrap_px}))
+
+    if orientation == "vertical":
+        logical_path = str(out) + ".logical"
+        ref_render.render_scenario(scenario, logical_path)
+        try:
+            rotate_logical_to_physical(
+                Path(logical_path).read_bytes(), screen_w, screen_h, out)
+        finally:
+            try:
+                Path(logical_path).unlink()
+            except OSError:
+                pass
+    else:
+        ref_render.render_scenario(scenario, out)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--export", default=str(boot_oracle.DEFAULT_EXPORT))
     parser.add_argument("--project-dir", default=str(boot_oracle.DEFAULT_PROJECT))
-    parser.add_argument("--mode", choices=sorted(set(MODES) | CLOSED_MODES),
+    parser.add_argument("--mode",
+                        choices=sorted(set(MODES) | CLOSED_MODES |
+                                       set(C38_MODES)),
                         required=True)
+    parser.add_argument("--screen-width", type=int, default=None,
+                        help="logical width in pixels (C38 modes)")
+    parser.add_argument("--screen-height", type=int, default=None,
+                        help="logical height in pixels (C38 modes)")
+    parser.add_argument("--orientation", choices=("horizontal", "vertical"),
+                        default="horizontal")
     parser.add_argument("--frames", type=int, required=True)
     parser.add_argument("--draw-calls", type=int, default=None,
                         help="override the speed-mode render-call count")
@@ -448,6 +688,15 @@ def main(argv=None):
     try:
         export = boot_oracle.ExportData(args.export)
         start_dir = boot_oracle.parse_start_dir(args.export)
+        if args.mode in C38_MODES:
+            screen_w = args.screen_width or (
+                144 if args.orientation == "vertical" else 224)
+            screen_h = args.screen_height or (
+                224 if args.orientation == "vertical" else 144)
+            build_c38(export, args.project_dir, args.mode, screen_w, screen_h,
+                      args.orientation, start_dir, args.frames, args.out,
+                      args.cells_out)
+            return 0
         final = {
             "source_x": SOURCE_X,
             "source_y": SOURCE_Y,

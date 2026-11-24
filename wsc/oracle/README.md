@@ -104,6 +104,24 @@ names a separate input file whose d-pad presses use the vertical Y pad
 `vertical-topdown.json` walks the open bottom-right area of Sample Town;
 `vertical-platform.json` keeps the full 800-tick Deeper Underground route.
 
+`ui-layout` is the runtime UI layout comparison. Its variant appends a three-line
+dialogue, a yes/no choice and a three-item right-half menu to the Player's
+House scene script. It runs at 160 px only: the GB compiler emits the old
+20x18 clear/move/scroll sequence, the WSC compiler emits
+`VM_OVERLAY_TEXT_LAYOUT`, and the resulting overlay position, text buffer and
+VWF state must agree with GB. The config sets `"compare.textBytes": 64` and
+`"uiWhenSettled": true`. The GB core runs the post-wait part of a modal loop
+inside the same libretro frame, while the WSC `hal_wait_vblank()` returns on
+line 145 (see C12a), one frame past the core's run boundary. Work done after a
+modal wait is therefore sampled one frame later on WSC. `uiWhenSettled`
+compares the UI fields only on ticks where both windows are at their
+destination, the text is drawn and that state is still present at the next
+sample; it compares the layout result, not the transient trace phase. The
+pinned GB engine does not export the text cursor pointer, so the comparison
+uses `ui_text_data` (formatted text, up to NUL), `text_drawn`,
+`text_draw_speed`, `current_text_speed`, `vwf_current_mask`,
+`vwf_current_rotate`, `vwf_direction` and `vwf_current_font_idx` instead.
+
 `make -C wsc vertical-visual` and `make -C wsc vertical-switch` run the frame
 checks. `wsc/tools/vertical_visual.py` captures the physical 224x144 frame,
 rotates it back with `logical x = physical y`, `logical y = 223 - physical x`

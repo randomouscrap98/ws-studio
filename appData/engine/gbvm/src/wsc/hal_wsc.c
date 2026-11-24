@@ -235,14 +235,13 @@ void hal_window_reset(void) {
 
 void hal_window_flush(void) {
     uint16_t i;
-    uint8_t row_ofs;
+    uint8_t row_ofs, win_row;
 
     if (!hal_vertical) {
         for (i = 0; i < WS_SCREEN_WIDTH_TILES * WS_SCREEN_HEIGHT_TILES;
              i++) {
             uint8_t attr = hal_win_attrs[i];
-            uint16_t index = hal_win_tiles[i];
-            uint16_t cell = WS_SCREEN_ATTR_TILE_EX(index);
+            uint16_t cell = WS_SCREEN_ATTR_TILE_EX(hal_win_tiles[i]);
 
             if (attr & HAL_WIN_BANK1)
                 cell |= WS_SCREEN_ATTR_BANK(1);
@@ -262,13 +261,17 @@ void hal_window_flush(void) {
     }
 
     row_ofs = (uint8_t)(hal_win_y >> 3);
+    /* Screen 2 has no vertical scroll in vertical mode, so the window's
+     * physical top edge also selects the map row: window cell (0, 0) must
+     * land at map row hal_win_x >> 3, not row 0. */
+    win_row = (uint8_t)(hal_win_x >> 3);
     for (i = 0; i < WS_SCREEN_WIDTH_TILES * WS_SCREEN_HEIGHT_TILES; i++) {
         uint8_t attr = hal_win_attrs[i];
-        uint16_t index = hal_win_tiles[i];
-        uint16_t cell = WS_SCREEN_ATTR_TILE_EX(index);
+        uint16_t cell = WS_SCREEN_ATTR_TILE_EX(hal_win_tiles[i]);
         uint16_t src_x = i & 31;
         uint16_t src_y = (i >> 5) & 31;
-        uint16_t dst = src_x * 32 + ((27 - row_ofs - src_y) & 31);
+        uint16_t dst = (((src_x + win_row) & 31) * 32) +
+                        ((27 - row_ofs - src_y) & 31);
 
         if (attr & HAL_WIN_BANK1)
             cell |= WS_SCREEN_ATTR_BANK(1);

@@ -1869,7 +1869,11 @@ abstract class ScriptBuilderBase {
     )}${textCodeSetSpeed(2)}${textCodeGotoRel(1, -1)}${textCodeSetFont(0)}`;
   };
 
-  _loadAndDisplayText = (inputText: string, prependTokens: Token[] = []) => {
+  _loadAndDisplayText = (
+    inputText: string,
+    prependTokens: Token[] = [],
+    afterFirstLoad?: () => void,
+  ) => {
     let waitArgsRef = "";
     let lastWait = -1;
     // Split into chunks where wait frames code is found
@@ -1882,6 +1886,10 @@ abstract class ScriptBuilderBase {
         i === 0 ? prependTokens.concat(chunk.tokens) : chunk.tokens;
 
       this._loadTokens(tokens);
+
+      if (i === 0 && afterFirstLoad) {
+        afterFirstLoad();
+      }
 
       this._displayText(i !== 0);
 
@@ -2299,6 +2307,35 @@ abstract class ScriptBuilderBase {
     color: string,
   ) => {
     this._addCmd("VM_OVERLAY_SET_SCROLL", x, y, width, height, color);
+  };
+
+  /**
+   * WonderSwan Color runtime text-box layout.
+   *
+   * Emit after VM_LOAD_TEXT and before VM_DISPLAY_TEXT. The engine wraps the
+   * loaded text at the runtime logical width, sizes the box from the wrapped
+   * line count and anchors it to the real screen edges. This replaces the
+   * compiler's 20x18 clear/move/scroll sequence on WSC builds.
+   */
+  _overlayTextLayout = (
+    flags: string[],
+    textX: number,
+    textY: number,
+    textHeight: number,
+    minHeight: number,
+    maxHeight: number,
+    speed: ScriptBuilderOverlayMoveSpeed,
+  ) => {
+    this._addCmd(
+      "VM_OVERLAY_TEXT_LAYOUT",
+      unionFlags(flags),
+      Math.max(0, textX),
+      textY,
+      textHeight,
+      minHeight,
+      maxHeight,
+      speed,
+    );
   };
 
   _overlaySetSubmapEx = (addr: string) => {
