@@ -1,4 +1,7 @@
 PYTHON ?= python3
+# Config/width workers for the oracle and test harnesses. JOBS=1 restores
+# serial runs. Make itself is not invoked with -j, so this is the only knob.
+JOBS ?= $(shell nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 
 WSC_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 ROOT_DIR := $(WSC_DIR)..
@@ -12,8 +15,7 @@ HOST_CFLAGS := -std=gnu99 -Wall -Wextra -Werror=pointer-to-int-cast \
 	-Wno-pointer-sign -DNINTENDO
 S2C := $(WSC_DIR)tools/s2c.py
 # Every config in wsc/oracle/ is run. platform.json is the GB-only jump trace
-# used by gb-platform-smoke, so gb-oracle invokes it in --platform-smoke mode.
-ORACLE_CONFIGS := $(wildcard $(WSC_DIR)oracle/*.json)
+# used by gb-platform-smoke; gbdiff --all runs that one in --platform-smoke mode.
 S2C_TEST_SRCS := $(WSC_DIR)tests/scripts/s2c_main.s $(WSC_DIR)tests/scripts/s2c_far.s
 S2C_TEST_DIR := $(WSC_DIR)build/scripts_test
 S2C_TEST_C := $(S2C_TEST_DIR)/s2c_test.c
@@ -25,9 +27,9 @@ HOST_SRCS := $(GBVM_CORE)/vm.c $(GBVM_CORE)/vm_dispatch.c \
 	$(WSC_DIR)host/vm_host.c $(WSC_DIR)vmtest/vmtest.c $(S2C_TEST_C)
 HOST_DEPS := $(HOST_SRCS) $(GBVM_INCLUDE)/vm.h $(WSC_DIR)vmtest/vm_bytecode.h
 
-.PHONY: test test-negative wsrun gb-core gb-oracle gb-platform-smoke apu-oracle \
-	audio-oracle parallax-visual vertical-visual vertical-switch host-test gen-dispatch \
-	aad-check aad-check-test \
+.PHONY: accept test test-negative wsrun gb-core gb-oracle gb-platform-smoke \
+	apu-oracle audio-oracle parallax-visual vertical-visual vertical-switch \
+	host-test gen-dispatch aad-check aad-check-test \
 	s2c-check s2c-equiv d2c-equiv product
 
 # Build a product ROM from an exported project. The CLI command `make:wsc`
@@ -38,6 +40,9 @@ PRODUCT_STATE ?= $(WSC_DIR)build/product/state
 product:
 	$(WSC_DIR)tools/build_product.sh $(PROJECT) $(PRODUCT_ROM) $(PRODUCT_STATE)
 
+accept:
+	$(PYTHON) $(WSC_DIR)tools/accept.py --jobs $(JOBS)
+
 wsrun:
 	$(MAKE) -C $(WSC_DIR)tools/wsrun
 
@@ -45,15 +50,7 @@ gb-core:
 	bash $(WSC_DIR)tools/wsrun/fetch-gb-core.sh
 
 gb-oracle: wsrun gb-core
-	$(MAKE) -C $(WSC_DIR)gamerom
-	@set -e; for config in $(ORACLE_CONFIGS); do \
-		echo "== $$(basename $$config)"; \
-		case "$$config" in \
-			*/oracle/platform.json) extra=--platform-smoke ;; \
-			*) extra= ;; \
-		esac; \
-		$(PYTHON) $(WSC_DIR)tools/gbdiff.py --config $$config $$extra; \
-	done
+	$(PYTHON) $(WSC_DIR)tools/gbdiff.py --all --jobs $(JOBS)
 
 gb-platform-smoke: wsrun gb-core
 	$(PYTHON) $(WSC_DIR)tools/gbdiff.py --config $(WSC_DIR)oracle/platform.json \
@@ -63,7 +60,7 @@ gb-platform-smoke: wsrun gb-core
 # writes, one hUGE song tick at a time.  Every config in wsc/oracle/apu/ runs.
 apu-oracle: wsrun gb-core
 	$(MAKE) -C $(WSC_DIR)gamerom
-	$(PYTHON) $(WSC_DIR)tools/apu_oracle.py --all
+	$(PYTHON) $(WSC_DIR)tools/apu_oracle.py --all --jobs $(JOBS)
 
 # Compare captured GB and WSC audio per 64 Hz driver tick: fundamental
 # pitch (autocorrelation-lag scale) and amplitude envelope, for solo
@@ -107,7 +104,7 @@ aad-check-test:
 	$(WSC_DIR)tools/aad_check_test.sh
 
 test: wsrun aad-check-test vertical-switch
-	cd $(WSC_DIR) && WSC_FPS=60 $(PYTHON) tests/run.py
+	cd $(WSC_DIR) && WSC_FPS=60 $(PYTHON) tests/run.py --jobs $(JOBS)
 
 test-negative: wsrun
 	cd $(WSC_DIR) && $(PYTHON) tests/run.py --expect-fail tests/_negative/*

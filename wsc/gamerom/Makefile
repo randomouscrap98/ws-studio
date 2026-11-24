@@ -66,7 +66,8 @@ LDFLAGS		:= $(WSC_LDFLAGS)
 EXPORT_SCRIPTS	:= $(wildcard $(EXPORT_DIR)/src/data/*.s)
 EXPORT_DEPS	:= $(shell find $(EXPORT_DIR)/src/data \
 			$(EXPORT_DIR)/include/data -type f 2>/dev/null)
-PROJECT_DEPS	:= $(shell find $(PROJECT_DIR)/project \
+PROJECT_DEPS	:= $(PROJECT_DIR)/project.gbsproj \
+		   $(shell find $(PROJECT_DIR)/project \
 			$(PROJECT_DIR)/assets/backgrounds \
 			-name '*.gbsres' 2>/dev/null)
 # The export is compiler output. Re-export whenever the compiler sources or
@@ -151,8 +152,11 @@ $(RAM_WALK_WALL): $(ROM) $(ELF) $(WSC_DIR)/tools/walk_oracle.py \
 export-data:
 	$(WSC_DIR)/export/run.sh
 
+# Export this build's own project/export pair. Variant builds pass their own
+# EXPORT_DIR and PROJECT_DIR; the old argument-less command always wrote the
+# template's main export and could clobber it from a variant make.
 $(EXPORT_READY): $(COMPILER_DEPS) $(PROJECT_DEPS) $(ENGINE_DEPS)
-	$(WSC_DIR)/export/run.sh
+	TEMPLATE=$(PROJECT_DIR)/project.gbsproj $(WSC_DIR)/export/run.sh $(EXPORT_DIR)
 
 # One script bank. The layout-pad script is always last, so the whole suite
 # runs with the moved far-data/far-code layout that exposed the C16a bug.

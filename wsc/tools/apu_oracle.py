@@ -13,7 +13,9 @@ Usage:
 """
 
 import argparse
+import concurrent.futures
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -334,6 +336,8 @@ def main(argv=None):
     parser.add_argument("--all", action="store_true",
                         help="run every config in wsc/oracle/apu/")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
+                        help="configs to run concurrently (1 is serial)")
     args = parser.parse_args(argv)
 
     configs = [Path(path) for path in args.config]
@@ -341,17 +345,51 @@ def main(argv=None):
         configs.extend(sorted((gbdiff.ORACLE_DIR / "apu").glob("*.json")))
     if not configs:
         parser.error("give --config FILE or --all")
+    configs = [
+        path if path.is_absolute() else (gbdiff.ROOT / path).resolve()
+        for path in configs
+    ]
 
+    jobs = max(1, args.jobs)
     try:
+        if jobs == 1 or len(configs) == 1:
+            for path in configs:
+                print("== {}".format(path.name))
+                run_config(path, args.verbose)
+            return 0
+
+        # Build the shared gamerom, cores and variant exports once before the
+        # configs run in parallel; each config has its own work directory.
+        loaded = []
         for path in configs:
-            if not path.is_absolute():
-                path = (gbdiff.ROOT / path).resolve()
+            try:
+                loaded.append(json.loads(path.read_text()))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ApuError("cannot read config {}: {}".format(
+                    path, exc)) from exc
+        gbdiff.prepare_shared(loaded)
+        gbdiff._build_allowed = False
+
+        def one(path):
             print("== {}".format(path.name))
             run_config(path, args.verbose)
-    except (ApuError, gbdiff.OracleError) as exc:
+
+        errors = []
+        with concurrent.futures.ThreadPoolExecutor(
+                max_workers=min(jobs, len(configs))) as pool:
+            futures = [pool.submit(one, path) for path in configs]
+            for path, future in zip(configs, futures):
+                try:
+                    future.result()
+                except (ApuError, gbdiff.OracleError) as exc:
+                    errors.append((path, exc))
+        for path, exc in errors:
+            print("apu_oracle: {}: {}".format(path.name, exc),
+                  file=sys.stderr)
+        return 1 if errors else 0
+    except (ApuError, gbdiff.OracleError, OSError) as exc:
         print("apu_oracle: {}".format(exc), file=sys.stderr)
         return 1
-    return 0
 
 
 if __name__ == "__main__":

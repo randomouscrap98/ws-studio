@@ -32,7 +32,14 @@ fi
 source "$here/ensure-cli.sh"
 ensure_cli "$repo" "$cli"
 
-tmp="$repo/wsc/build/cli-tmp"
+# A build with its own state directory also owns its CLI temp tree. Product
+# tests use different projects and run at the same time, so a shared
+# _gbsbuild directory would let them overwrite each other's export.
+if [[ -n "$state" ]]; then
+    tmp="$state/cli-tmp"
+else
+    tmp="$repo/wsc/build/cli-tmp"
+fi
 mkdir -p "$tmp" "$(dirname "$destination")"
 
 # WSC_FPS lets the test harness pin old product tests to GB timing (60).

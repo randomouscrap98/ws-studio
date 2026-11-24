@@ -15,6 +15,7 @@ probe.
 """
 
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ import struct
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -72,6 +74,13 @@ COMPILER_DIGEST_ROOTS = (
 COMPILER_DIGEST_FILES = (ROOT / "src" / "consts.ts",)
 
 ACTIVE_FLAG = 0x20
+
+# Filled by the build helpers so a run can report where its wall time went.
+# gbdiff --all runs one config per process, so a module-level slot is enough.
+_last_build_timings = {}
+
+# --prepared config workers must not repeat the shared builds the driver did.
+_build_allowed = True
 
 # Platform-state symbols compared alongside the player actor fields. Sizes are
 # the engine's own types; enums are read as one byte on both sides.
@@ -239,6 +248,9 @@ def ensure_gbdk():
     root = dest / "gbdk"
     if (root / "bin" / "lcc").is_file() and (root / "bin" / "sdcc").is_file():
         return root
+    if not _build_allowed:
+        raise OracleError("GBDK is not extracted at {} (prepared run)".format(
+            root))
     dest.mkdir(parents=True, exist_ok=True)
     archive = dest / "gbdk-linux64.tar.gz"
     if not archive.is_file():
@@ -268,6 +280,9 @@ def ensure_pinned_cli():
     """
     if GB_CLI.is_file():
         return GB_CLI
+    if not _build_allowed:
+        raise OracleError("pinned GB CLI is not built at {} (prepared run)"
+                          .format(GB_CLI))
     print("gbdiff: building the pinned GB CLI from {}".format(
         GB_ENGINE_REV[:12]), file=sys.stderr)
     ensure_dir(GB_CLI_ROOT)
@@ -330,8 +345,27 @@ def engine_digest():
     return digest.hexdigest()
 
 
+def project_digest():
+    """Fingerprint the template project used by every GB and WSC build.
+
+    Exports and GB ROMs are cached; editing a scene, script, asset or the
+    project file must invalidate them.  The engine and compiler digests do
+    not cover this data.
+    """
+    digest = hashlib.sha256()
+    root = ROOT / "appData" / "templates" / "gbs2"
+    for path in sorted(root.rglob("*")):
+        if path.is_file():
+            digest.update(str(path.relative_to(root)).encode("utf-8"))
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def ensure_wsrun():
     if not WSRUN.is_file():
+        if not _build_allowed:
+            raise OracleError("wsrun is not built at {} (prepared run)".format(
+                WSRUN))
         run(["make", "-C", WSC_DIR / "tools" / "wsrun"], what="wsrun build")
     if not WSRUN.is_file():
         raise OracleError("wsrun was not built at {}".format(WSRUN))
@@ -340,6 +374,9 @@ def ensure_wsrun():
 
 def ensure_gb_core():
     if not GB_CORE.is_file():
+        if not _build_allowed:
+            raise OracleError("GB core is not built at {} (prepared run)"
+                              .format(GB_CORE))
         run(["bash", WSC_DIR / "tools" / "wsrun" / "fetch-gb-core.sh"],
             what="SameBoy core fetch/build")
     if not GB_CORE.is_file():
@@ -353,10 +390,13 @@ def ensure_gb_core():
 
 
 def ensure_wsc_rom():
-    run(["make", "-C", WSC_DIR / "gamerom"], what="WSC gamerom build")
+    started = time.perf_counter()
+    if _build_allowed:
+        run(["make", "-C", WSC_DIR / "gamerom"], what="WSC gamerom build")
     for path in (WSC_ROM, WSC_ELF, WSC_CORE):
         if not path.is_file():
             raise OracleError("missing WSC artifact {}".format(path))
+    _last_build_timings.update({"wsc_build": time.perf_counter() - started})
     return WSC_ROM, WSC_ELF
 
 
@@ -456,8 +496,9 @@ def prepare_gb_project(config, workdir, variant=None):
     variant_text = variant["digest"] if variant else "none"
     # The pinned CLI is part of the build identity: a GB ROM built by the
     # unpinned checkout's compiler is not comparable with the pinned engine.
+    # The pinned CLI and engine are fixed; the template project is not.
     stamp_text = ("pinned-cli\n" + GB_ENGINE_REV + "\n" + config_text +
-                  "\n" + variant_text)
+                  "\n" + variant_text + "\n" + project_digest())
     stamp = workdir / "build.stamp"
     rom = workdir / "rom.gb"
     noi = workdir / "rom.noi"
@@ -533,8 +574,17 @@ def ensure_variant_wsc_rom(variant):
     elf = build / "gamerom.elf"
     stamp = root / "export.stamp"
     digest = (variant["digest"] + ":" + compiler_digest() + ":" +
-              engine_digest())
+              engine_digest() + ":" + project_digest())
     exported = (export / "src" / "data" / "scene_sample_town.c").is_file()
+    started = time.perf_counter()
+    if not _build_allowed:
+        for path in (rom, elf):
+            if not path.is_file():
+                raise OracleError(
+                    "missing prepared variant artifact {}".format(path))
+        _last_build_timings.update({"variant": variant["name"], "export": 0.0,
+                                    "wsc_build": 0.0})
+        return rom, elf
     if (not exported or not stamp.is_file() or
             stamp.read_text().strip() != digest):
         print("gbdiff: exporting variant {}".format(variant["name"]),
@@ -547,6 +597,7 @@ def ensure_variant_wsc_rom(variant):
         run([WSC_DIR / "export" / "run.sh", export], cwd=ROOT, env=env,
             what="variant export")
         stamp.write_text(digest + "\n")
+    exported_at = time.perf_counter()
     ensure_dir(build)
     ensure_dir(gen)
     run([
@@ -560,6 +611,11 @@ def ensure_variant_wsc_rom(variant):
     for path in (rom, elf):
         if not path.is_file():
             raise OracleError("missing variant artifact {}".format(path))
+    _last_build_timings.update({
+        "variant": variant["name"],
+        "export": exported_at - started,
+        "wsc_build": time.perf_counter() - exported_at,
+    })
     return rom, elf
 
 
@@ -1373,7 +1429,47 @@ def sram_path(workdir, side, stem):
     return str(workdir / ("{}-{}.sram".format(side, stem)))
 
 
-def run_pair(config, workdir):
+def write_metrics(path, metrics):
+    if not path:
+        return
+    path = Path(path)
+    ensure_dir(path.parent)
+    path.write_text(json.dumps(metrics, indent=2) + "\n")
+
+
+def _run_screen_mode(config, run_config, workdir, suffix, run_name, multi,
+                     mode, wsc_lay, wsc_syms, pokes, wsc_rom, run_spec,
+                     gb_trace, gb_symbols, gb_lay):
+    """Run one WSC width and compare it against its own copy of the GB trace."""
+    wsc_trace = trace_path(workdir, "wsc{}-{}".format(suffix, mode))
+    wsc_in = sram_path(workdir, "wsc", run_spec["load"]) \
+        if run_spec.get("load") else None
+    wsc_out = sram_path(workdir, "wsc", run_spec["save"]) \
+        if run_spec.get("save") else None
+    started = time.perf_counter()
+    run(build_wsc_args(run_config, wsc_lay, wsc_syms, wsc_trace,
+                       mode, pokes, wsc_rom, wsc_in, wsc_out),
+        cwd=ROOT, what="WSC oracle run")
+    wsc = Side("WSC", read_trace(wsc_trace, WSCTrace), wsc_syms,
+               wsc_lay, "")
+    wsc_run = time.perf_counter() - started
+    started = time.perf_counter()
+    gb = Side("GB", read_trace(gb_trace, GBTrace), gb_symbols, gb_lay, "_")
+    result = compare_traces(run_config, mode, gb, wsc)
+    compare = time.perf_counter() - started
+    return {
+        "mode": mode,
+        "result": result,
+        "wsc_run": wsc_run,
+        "compare": compare,
+    }
+
+
+def run_pair(config, workdir, width_jobs=1, metrics_path=None):
+    total_started = time.perf_counter()
+    metrics = {"config": config["name"], "export": 0.0, "wsc_build": 0.0,
+               "runs": []}
+    _last_build_timings.clear()
     workdir = ensure_dir(workdir)
     ensure_wsrun()
     ensure_gb_core()
@@ -1383,18 +1479,24 @@ def run_pair(config, workdir):
     else:
         ensure_wsc_rom()
         wsc_rom, wsc_elf = WSC_ROM, WSC_ELF
+    metrics["export"] = _last_build_timings.get("export", 0.0)
+    metrics["wsc_build"] = _last_build_timings.get("wsc_build", 0.0)
 
+    build_started = time.perf_counter()
     gbdk = ensure_gbdk()
     rom, noi = prepare_gb_project(config, workdir, variant)
     gb_symbols = parse_noi(noi)
     wsc_syms = wsc_symbols(wsc_elf)
     gb_lay = gb_layout(workdir, gbdk, cli_tmp_dir(config))
     wsc_lay = wsc_layout(workdir)
+    metrics["gb_build"] = time.perf_counter() - build_started
 
     runs = split_runs(config)
     fields = config["compare"]
     for run_name, run_config, run_spec in runs:
         multi = len(runs) > 1
+        run_metrics = {"name": run_name, "gb_run": 0.0, "modes": {}}
+        metrics["runs"].append(run_metrics)
         if multi:
             print("gbdiff: run {}".format(run_name), file=sys.stderr)
         suffix = "-{}".format(run_name) if multi else ""
@@ -1404,9 +1506,11 @@ def run_pair(config, workdir):
         gb_out = sram_path(workdir, "gb", run_spec["save"]) \
             if run_spec.get("save") else None
         print("gbdiff: running GB oracle ROM", file=sys.stderr)
+        gb_started = time.perf_counter()
         run(build_gb_args(run_config, rom, workdir, gb_lay, gb_symbols,
                           gb_trace, gb_in, gb_out),
             cwd=ROOT, what="GB oracle run")
+        run_metrics["gb_run"] = time.perf_counter() - gb_started
 
         pokes = []
         if config.get("rngSync"):
@@ -1424,25 +1528,38 @@ def run_pair(config, workdir):
             gb_start.current = 1
             pokes.append((target, 2, gb_start.u16(seed)))
 
-        gb = Side("GB", read_trace(gb_trace, GBTrace), gb_symbols, gb_lay,
-                  "_")
-        for mode in screen_modes(config):
-            wsc_trace = trace_path(
-                workdir, "wsc{}-{}".format(suffix, mode))
-            wsc_in = sram_path(workdir, "wsc", run_spec["load"]) \
-                if run_spec.get("load") else None
-            wsc_out = sram_path(workdir, "wsc", run_spec["save"]) \
-                if run_spec.get("save") else None
+        modes = screen_modes(config)
+        for mode in modes:
             print("gbdiff: running WSC gamerom at {}".format(
-                "144x224 vertical" if mode == "vertical" else "{} px".format(mode)),
-                  file=sys.stderr)
-            run(build_wsc_args(run_config, wsc_lay, wsc_syms, wsc_trace,
-                               mode, pokes, wsc_rom, wsc_in, wsc_out),
-                cwd=ROOT, what="WSC oracle run")
-
-            wsc = Side("WSC", read_trace(wsc_trace, WSCTrace), wsc_syms,
-                       wsc_lay, "")
-            result = compare_traces(run_config, mode, gb, wsc)
+                "144x224 vertical" if mode == "vertical"
+                else "{} px".format(mode)), file=sys.stderr)
+        with concurrent.futures.ThreadPoolExecutor(
+                max_workers=min(width_jobs, len(modes))) as pool:
+            futures = [
+                pool.submit(
+                    _run_screen_mode, config, run_config, workdir, suffix,
+                    run_name, multi, mode, wsc_lay, wsc_syms, pokes,
+                    wsc_rom, run_spec, gb_trace, gb_symbols, gb_lay)
+                for mode in modes
+            ]
+            results = []
+            first_error = None
+            for future in futures:
+                try:
+                    results.append(future.result())
+                except BaseException as exc:  # report the first failure in order
+                    if first_error is None:
+                        first_error = exc
+            if first_error is not None:
+                raise first_error
+        diverged = False
+        for item in results:
+            mode = item["mode"]
+            run_metrics["modes"][str(mode)] = {
+                "wsc_run": item["wsc_run"],
+                "compare": item["compare"],
+            }
+            result = item["result"]
             label = ("[144x224]" if mode == "vertical"
                      else "[{} px]".format(mode))
             if multi:
@@ -1452,12 +1569,23 @@ def run_pair(config, workdir):
                 print("DIVERGED {} tick {} field {}: GB={} (0x{:X}) "
                       "WSC={} (0x{:X}) after {} compared values".format(
                           label, tick, field, a, a, b, b, compared))
-                return 1
+                run_metrics["modes"][str(mode)]["compared"] = compared
+                run_metrics["modes"][str(mode)]["ok"] = False
+                diverged = True
+                continue
 
             _, compared, ignored_activation, phase_actors, skipped_phase = \
                 result
+            run_metrics["modes"][str(mode)].update({
+                "compared": compared, "ok": True,
+                "ticks": run_config["ticks"],
+            })
             print("{} match: {} ticks, {} compared values".format(
                 label, run_config["ticks"], compared))
+        if diverged:
+            metrics["total"] = time.perf_counter() - total_started
+            write_metrics(metrics_path, metrics)
+            return 1
         player_fields = list(fields["playerFields"])
         if mode == 160:
             player_fields.extend(f for f in CAMERA_FIELDS
@@ -1487,20 +1615,30 @@ def run_pair(config, workdir):
                     ",".join(item.get("fields", ())), why))
             else:
                 print("excluded {} ({}).".format(item["category"], why))
+    metrics["total"] = time.perf_counter() - total_started
+    write_metrics(metrics_path, metrics)
     return 0
 
 
-def run_platform_smoke(config, workdir):
+def run_platform_smoke(config, workdir, metrics_path=None):
+    total_started = time.perf_counter()
+    metrics = {"config": config["name"], "export": 0.0, "wsc_build": 0.0,
+               "runs": []}
     workdir = ensure_dir(workdir)
     ensure_wsrun()
     ensure_gb_core()
+    build_started = time.perf_counter()
     gbdk = ensure_gbdk()
     rom, noi = prepare_gb_project(config, workdir)
     symbols = parse_noi(noi)
     layout = gb_layout(workdir, gbdk, cli_tmp_dir(config))
+    metrics["gb_build"] = time.perf_counter() - build_started
     trace = trace_path(workdir, "gb")
+    gb_started = time.perf_counter()
     run(build_gb_args(config, rom, workdir, layout, symbols, trace),
         cwd=ROOT, what="GB platform smoke run")
+    metrics["runs"].append({"name": "", "gb_run":
+                            time.perf_counter() - gb_started, "modes": {}})
     data = GBTrace(trace)
     ys = {}
     positions = {}
@@ -1525,6 +1663,8 @@ def run_platform_smoke(config, workdir):
     print("platform y arc: tick {}={} -> tick {}={} -> tick {}={} "
           "(subpixels)".format(apex - 8, before, apex, ys[apex], apex + 8,
                                after))
+    metrics["total"] = time.perf_counter() - total_started
+    write_metrics(metrics_path, metrics)
     return 0
 
 
@@ -1535,12 +1675,121 @@ def load_config(path):
         raise OracleError("cannot read config {}: {}".format(path, exc))
 
 
+def oracle_config_paths():
+    return sorted(ORACLE_DIR.glob("*.json"))
+
+
+def prepare_shared(configs):
+    """Build everything every config shares, once.
+
+    This runs before the config jobs: the CLI's temp/cache root and the
+    variant export root are single-writer paths, and rebuilding the gamerom
+    once also keeps 18 concurrent `make` processes out of one build tree.
+    """
+    started = time.perf_counter()
+    ensure_wsrun()
+    ensure_gb_core()
+    ensure_gbdk()
+    ensure_pinned_cli()
+    ensure_wsc_rom()
+    seen = set()
+    for config in configs:
+        variant = load_variant(config)
+        if variant and variant["name"] not in seen:
+            seen.add(variant["name"])
+            ensure_variant_wsc_rom(variant)
+    return {"prepared": time.perf_counter() - started,
+            "variants": sorted(seen)}
+
+
+def run_all(paths, jobs, width_jobs=None):
+    """Run each config in its own process, with a log and a summary line."""
+    if jobs < 1:
+        raise OracleError("jobs must be at least 1")
+    if width_jobs is None:
+        # A width run is an independent emulator process; a config job can
+        # safely use two of them. The floor keeps JOBS as the total budget.
+        width_jobs = 2 if jobs >= 2 else 1
+    width_jobs = max(1, min(width_jobs, jobs))
+    workers = max(1, jobs // width_jobs)
+    log_dir = ensure_dir(BUILD / "gb-oracle" / "logs")
+    metrics_dir = ensure_dir(BUILD / "gb-oracle" / "metrics")
+
+    configs = [load_config(path) for path in paths]
+    shared = prepare_shared(configs)
+    write_metrics(metrics_dir / "_shared.json", shared)
+
+    def run_one(path):
+        name = path.stem
+        log = log_dir / (name + ".log")
+        metrics = metrics_dir / (name + ".json")
+        argv = [sys.executable, str(Path(__file__).resolve()),
+                "--config", str(path), "--prepared",
+                "--width-jobs", str(width_jobs), "--metrics", str(metrics)]
+        if path.name == "platform.json":
+            argv.append("--platform-smoke")
+        started = time.perf_counter()
+        with open(log, "w", encoding="utf-8") as handle:
+            proc = subprocess.run(
+                argv, cwd=str(ROOT), stdout=handle,
+                stderr=subprocess.STDOUT, text=True)
+        return name, proc.returncode, time.perf_counter() - started, log
+
+    results = []
+    with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(workers, len(paths))) as pool:
+        futures = {pool.submit(run_one, path): path for path in paths}
+        for future in concurrent.futures.as_completed(futures):
+            name, rc, elapsed, log = future.result()
+            results.append((name, rc, elapsed, log))
+            print("{} {} ({:.2f}s)".format(
+                "PASS" if rc == 0 else "FAIL", name, elapsed))
+
+    results.sort(key=lambda item: item[0])
+    failures = [item for item in results if item[1] != 0]
+    for name, _rc, _elapsed, log in failures:
+        print("\n== FAILED {} (full log {}) ==".format(name, log))
+        try:
+            print(log.read_text())
+        except OSError as exc:
+            print("gbdiff: cannot read {}: {}".format(log, exc))
+    passed = len(results) - len(failures)
+    print("{} passed, {} failed".format(passed, len(failures)))
+    return 0 if not failures else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True)
+    parser.add_argument("--config", default=None)
+    parser.add_argument("--all", action="store_true",
+                        help="run every config in wsc/oracle/")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1,
+                        help="total concurrent config/width runs")
+    parser.add_argument("--width-jobs", type=int, default=None,
+                        help="screen widths to run concurrently per config")
+    parser.add_argument("--prepared", action="store_true",
+                        help="reuse shared builds made by gbdiff --all")
     parser.add_argument("--workdir", default=None)
     parser.add_argument("--platform-smoke", action="store_true")
+    parser.add_argument("--metrics", default=None,
+                        help="write per-phase timings as JSON")
     args = parser.parse_args()
+
+    global _build_allowed
+    if args.prepared:
+        _build_allowed = False
+
+    if args.all:
+        if args.config:
+            parser.error("--all and --config are mutually exclusive")
+        try:
+            return run_all(oracle_config_paths(), args.jobs,
+                           args.width_jobs)
+        except OracleError as exc:
+            print("gbdiff: {}".format(exc), file=sys.stderr)
+            return 2
+    if not args.config:
+        parser.error("give --config FILE or --all")
 
     config_path = Path(args.config)
     if not config_path.is_absolute():
@@ -1559,8 +1808,9 @@ def main():
         BUILD / "gb-oracle" / config["name"])
     try:
         if args.platform_smoke:
-            return run_platform_smoke(config, workdir)
-        return run_pair(config, workdir)
+            return run_platform_smoke(config, workdir, args.metrics)
+        return run_pair(config, workdir, max(1, args.width_jobs),
+                        args.metrics)
     except OracleError as exc:
         print("gbdiff: {}".format(exc), file=sys.stderr)
         return 2

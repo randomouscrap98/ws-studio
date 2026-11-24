@@ -4,6 +4,7 @@
 Each test lives in wsc/tests/<name>/test.json. See README.md in this directory.
 """
 import argparse
+import concurrent.futures
 import glob
 import hashlib
 import json
@@ -80,6 +81,7 @@ def tool_path(name):
 
 
 OBJDUMP = None
+SYMBOL_CACHE = {}
 
 
 def run_command(argv, cwd=None, what="command"):
@@ -108,6 +110,9 @@ def run_command(argv, cwd=None, what="command"):
 def elf_symbol(elf_path, symbol):
     """Return (offset, size) for a symbol in wsrun's RAM dump."""
     global OBJDUMP
+    key = (str(elf_path), symbol)
+    if key in SYMBOL_CACHE:
+        return SYMBOL_CACHE[key]
     if OBJDUMP is None:
         OBJDUMP = tool_path("objdump")
     output = run_command([OBJDUMP, "-t", elf_path], what="objdump")
@@ -153,7 +158,9 @@ def elf_symbol(elf_path, symbol):
 
     address, size, _section = entries[0]
     # IRAM symbols are allocated as flat offsets from 0; the dump starts there.
-    return address & 0xFFFF, size
+    result = (address & 0xFFFF, size)
+    SYMBOL_CACHE[key] = result
+    return result
 
 
 def parse_equals(value):
@@ -185,6 +192,15 @@ def resolve(path):
     if path.is_absolute():
         return path
     return WSC_DIR / path
+
+
+def build_target(spec):
+    """Resolved (target, path) for a test's build step, or None."""
+    target = spec.get("build")
+    if not target:
+        return None
+    path = resolve(target)
+    return target, path
 
 
 def build_test(spec):
@@ -510,8 +526,9 @@ def check_ram_match(ram_path, other_ram_path, other_name, elf_path, spec):
         raise TestError("; ".join(problems))
 
 
-def run_sequence(test_json, spec, out_dir):
-    build_test(spec)
+def run_sequence(test_json, spec, out_dir, build=True):
+    if build:
+        build_test(spec)
     sequence = spec["sequence"]
     if not isinstance(sequence, list) or len(sequence) < 2:
         raise TestError("sequence must be a list of at least two runs")
@@ -567,7 +584,7 @@ def run_sequence(test_json, spec, out_dir):
                         "run{}".format(other), resolve(spec["elf"]), match)
 
 
-def run_test(test_json, update_golden):
+def run_test(test_json, update_golden, build=True):
     spec = load_json(test_json)
     test_dir = test_json.parent
     name = test_dir.name
@@ -578,13 +595,14 @@ def run_test(test_json, update_golden):
             raise TestError("test.json is missing {}".format(key))
 
     if "sequence" in spec:
-        run_sequence(test_json, spec, out_dir)
+        run_sequence(test_json, spec, out_dir, build=build)
         return
 
     if "frames" not in spec:
         raise TestError("test.json is missing frames")
 
-    build_test(spec)
+    if build:
+        build_test(spec)
     raw_path, ram_path, width, _height = run_wsrun(test_dir, out_dir, spec)
     run_reference(test_dir, out_dir, spec, raw_path, ram_path, width)
 
@@ -633,6 +651,97 @@ def collect_tests(arguments):
     return paths
 
 
+def ensure_cli():
+    """Build the CLI once before concurrent product builds call ensure_cli."""
+    repo = WSC_DIR.parent
+    run_command(
+        ["bash", "-c", 'source "$1"; ensure_cli "$2" "$3"', "bash",
+         str(WSC_DIR / "tools" / "ensure-cli.sh"), str(repo),
+         str(repo / "out" / "cli" / "gb-studio-cli.js")],
+        what="CLI build")
+
+
+def prebuild(test_paths, jobs):
+    """Build each distinct ROM once, before the parallel test phase.
+
+    Several tests share wsc/gamerom; concurrent `make` processes in one build
+    tree would race, so each distinct target is built exactly once. Distinct
+    product tests own their state and CLI temp directories. Returning build
+    errors keeps a failed build from silently reusing an old ROM.
+    """
+    specs = []
+    seen = set()
+    products = False
+    for path in test_paths:
+        try:
+            spec = load_json(path)
+        except TestError:
+            continue  # the test worker reports the same error
+        target = build_target(spec)
+        if target is not None:
+            key = (target[0], str(target[1]))
+            if key in seen:
+                continue
+            seen.add(key)
+            if target[1].is_dir() and (target[1] / "build.sh").is_file():
+                products = True
+        specs.append((target, spec))
+    if products:
+        try:
+            ensure_cli()
+        except TestError as exc:
+            return {target: exc for target, _spec in specs
+                    if target is not None}
+    jobs = max(1, jobs)
+    errors = {}
+
+    def build_one(target, spec):
+        if target is None:
+            return
+        try:
+            build_test(spec)
+        except TestError as exc:
+            errors[target] = exc
+
+    # wsc/gamerom and wsc/datarom both regenerate the shared wsc/build/export
+    # tree. Build the gamerom first so the rest see a fresh export instead of
+    # racing rm -rf/export against each other.
+    gamerom = WSC_DIR / "gamerom"
+    shared = [(target, spec) for target, spec in specs
+              if target is not None and target[1] == gamerom]
+    rest = [(target, spec) for target, spec in specs
+            if not (target is not None and target[1] == gamerom)]
+    for target, spec in shared:
+        build_one(target, spec)
+
+    if jobs == 1:
+        for target, spec in rest:
+            build_one(target, spec)
+    else:
+        with concurrent.futures.ThreadPoolExecutor(
+                max_workers=min(jobs, max(1, len(rest)))) as pool:
+            futures = [pool.submit(build_one, target, spec)
+                       for target, spec in rest]
+            for future in futures:
+                future.result()
+    return errors
+
+
+def run_one_test(test_json, update_golden, build_errors):
+    name = test_json.parent.name
+    try:
+        spec = load_json(test_json)
+        target = build_target(spec)
+        if target is not None and target in build_errors:
+            raise build_errors[target]
+        run_test(test_json, update_golden, build=False)
+    except TestError as exc:
+        print("FAIL {}: {}".format(name, exc))
+        return False
+    print("PASS {}".format(name))
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Run ws-studio WSC tests",
@@ -647,6 +756,10 @@ def main():
         action="store_true",
         help="exit 0 only if every listed test fails",
     )
+    parser.add_argument(
+        "-j", "--jobs", type=int, default=os.cpu_count() or 1,
+        help="tests to run concurrently (default: CPU count; 1 is serial)",
+    )
     parser.add_argument("tests", nargs="*", help="test directories (default: all)")
     args = parser.parse_args()
 
@@ -656,17 +769,17 @@ def main():
         print("FAIL: {}".format(exc), file=sys.stderr)
         return 2
 
-    results = []
-    for test_json in test_paths:
-        name = test_json.parent.name
-        try:
-            run_test(test_json, args.update_golden)
-        except TestError as exc:
-            print("FAIL {}: {}".format(name, exc))
-            results.append(False)
-        else:
-            print("PASS {}".format(name))
-            results.append(True)
+    jobs = max(1, args.jobs)
+    build_errors = prebuild(test_paths, jobs)
+    if jobs == 1:
+        results = [run_one_test(path, args.update_golden, build_errors)
+                   for path in test_paths]
+    else:
+        with concurrent.futures.ThreadPoolExecutor(
+                max_workers=min(jobs, len(test_paths))) as pool:
+            futures = [pool.submit(run_one_test, path, args.update_golden,
+                                   build_errors) for path in test_paths]
+            results = [future.result() for future in futures]
 
     passed = results.count(True)
     failed = len(results) - passed
