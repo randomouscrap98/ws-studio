@@ -84,10 +84,11 @@ void process_VM(void) {
                     music_events_update();                              // update music events
                 }
 #ifdef __ia16__
-                /* The GB engine ticks music from a timer ISR even while the
-                 * VM is locked.  WSC has no such timer; tick it once per
-                 * engine frame here. */
-                music_play_isr();
+                /* The WSC song driver keeps a 64 Hz wall-clock accumulator
+                 * here so it also runs while the VM is locked.  A sound
+                 * effect temporarily moves both players to the HBlank timer
+                 * (music_manager_wsc.c). */
+                music_update();
 #endif
 
                 toggle_shadow_OAM();

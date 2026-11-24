@@ -40,6 +40,7 @@ struct core_api {
     void (*init)(void);
     void (*deinit)(void);
     void (*run)(void);
+    void (*get_system_av_info)(struct retro_system_av_info *);
     bool (*load_game)(const struct retro_game_info *);
     void (*unload_game)(void);
     void *(*get_memory_data)(unsigned);
@@ -88,6 +89,13 @@ struct options {
 
     /* APU register-write trace.  A GB build exposes it from the core hook;
      * a WSC build has a RAM ring the ROM fills in. */
+    const char *audio_out;
+    const char *audio_log;
+    uint32_t watch_address;
+    unsigned watch_width;
+    bool have_watch;
+    const char *watch_out;
+
     const char *apu_trace;
     uint32_t apu_counter;
     uint32_t apu_init;
@@ -154,6 +162,38 @@ struct apu_state {
 
 static struct apu_state apu;
 
+struct audio_state {
+    int16_t *samples;           /* interleaved stereo PCM */
+    size_t sample_count;        /* int16 values (frames * 2) */
+    size_t sample_cap;
+    uint32_t sample_rate;
+    uint32_t *run_samples;      /* cumulative frames after each retro_run */
+    size_t run_count;
+    size_t run_cap;
+    bool error;
+};
+
+static struct audio_state audio;
+static bool audio_enabled;
+
+struct watch_state {
+    uint32_t address;
+    unsigned width;
+    uint32_t previous;
+    uint32_t initial;
+    bool have_previous;
+    uint32_t *changes;          /* frame, value pairs */
+    size_t change_count;        /* u32 values (2 per change) */
+    size_t change_cap;
+};
+
+static struct watch_state watch;
+
+static bool write_bytes(FILE *file, const void *data, size_t size);
+static bool write_u32(FILE *file, uint32_t value);
+static bool ram_value(const uint8_t *ram, size_t ram_size, uint32_t address,
+                      unsigned width, uint32_t *out);
+
 static void core_log(enum retro_log_level level, const char *fmt, ...)
 {
     va_list ap;
@@ -176,6 +216,13 @@ static bool environment_cb(unsigned cmd, void *data)
             return true;
         }
         return false;
+    }
+    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
+        const struct retro_system_av_info *info = data;
+
+        if (info && info->timing.sample_rate > 0)
+            audio.sample_rate = (uint32_t)(info->timing.sample_rate + 0.5);
+        return true;
     }
     case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
         *(const char **)data = system_dir;
@@ -284,16 +331,208 @@ static void video_cb(const void *data, unsigned width, unsigned height,
     have_frame = true;
 }
 
+static bool audio_reserve(size_t extra_values)
+{
+    int16_t *grown;
+    size_t new_cap;
+
+    if (audio.sample_count + extra_values <= audio.sample_cap)
+        return true;
+    new_cap = audio.sample_cap ? audio.sample_cap : 65536;
+    while (new_cap < audio.sample_count + extra_values)
+        new_cap *= 2;
+    grown = realloc(audio.samples, new_cap * sizeof(*grown));
+    if (!grown) {
+        fprintf(stderr, "error: out of memory for audio capture\n");
+        audio.error = true;
+        return false;
+    }
+    audio.samples = grown;
+    audio.sample_cap = new_cap;
+    return true;
+}
+
 static void audio_sample_cb(int16_t left, int16_t right)
 {
-    (void)left;
-    (void)right;
+    if (!audio_enabled)
+        return;
+    if (!audio_reserve(2))
+        return;
+    audio.samples[audio.sample_count++] = left;
+    audio.samples[audio.sample_count++] = right;
 }
 
 static size_t audio_sample_batch_cb(const int16_t *data, size_t frames)
 {
-    (void)data;
+    size_t values = frames * 2;
+
+    if (!audio_enabled)
+        return frames;
+    if (!audio_reserve(values))
+        return 0;
+    memcpy(audio.samples + audio.sample_count, data,
+           values * sizeof(*data));
+    audio.sample_count += values;
     return frames;
+}
+
+/* Called after every retro_run: remembers how many captured frames had been
+ * produced by then, so a trace marker's frame can be turned into a sample. */
+static void audio_mark_run(void)
+{
+    uint32_t *grown;
+    size_t new_cap;
+
+    if (!audio_enabled)
+        return;
+    if (audio.run_count == audio.run_cap) {
+        new_cap = audio.run_cap ? audio.run_cap * 2 : 4096;
+        grown = realloc(audio.run_samples, new_cap * sizeof(*grown));
+        if (!grown) {
+            fprintf(stderr, "error: out of memory for the audio run log\n");
+            audio.error = true;
+            return;
+        }
+        audio.run_samples = grown;
+        audio.run_cap = new_cap;
+    }
+    audio.run_samples[audio.run_count++] =
+        (uint32_t)(audio.sample_count / 2);
+}
+
+static void watch_poll(const uint8_t *ram_data, size_t ram_size,
+                       uint32_t frame)
+{
+    uint32_t value;
+    uint32_t *grown;
+    size_t new_cap;
+
+    if (!watch.have_previous)
+        return;
+    if (!ram_value(ram_data, ram_size, watch.address, watch.width, &value))
+        return;
+    if (value == watch.previous)
+        return;
+    watch.previous = value;
+    if (watch.change_count + 2 > watch.change_cap) {
+        new_cap = watch.change_cap ? watch.change_cap * 2 : 64;
+        grown = realloc(watch.changes, new_cap * sizeof(*grown));
+        if (!grown) {
+            fprintf(stderr, "error: out of memory for the watch log\n");
+            return;
+        }
+        watch.changes = grown;
+        watch.change_cap = new_cap;
+    }
+    watch.changes[watch.change_count++] = frame;
+    watch.changes[watch.change_count++] = value;
+}
+
+static bool watch_write(const char *path)
+{
+    static const char magic[8] = { 'G', 'B', 'W', 'A', 'T', 'C', 'H', 0 };
+    FILE *file;
+    size_t i;
+    bool ok = true;
+
+    file = fopen(path, "wb");
+    if (!file) {
+        fprintf(stderr, "error: cannot create '%s': %s\n", path,
+                strerror(errno));
+        return false;
+    }
+    if (!write_bytes(file, magic, sizeof(magic)) ||
+        !write_u32(file, 2) || !write_u32(file, watch.width) ||
+        !write_u32(file, watch.initial) ||
+        !write_u32(file, (uint32_t)(watch.change_count / 2))) {
+        ok = false;
+    } else {
+        for (i = 0; i < watch.change_count; i++) {
+            if (!write_u32(file, watch.changes[i])) {
+                ok = false;
+                break;
+            }
+        }
+    }
+    if (fclose(file) != 0)
+        ok = false;
+    if (!ok)
+        fprintf(stderr, "error: cannot write watch log '%s'\n", path);
+    return ok;
+}
+
+static bool audio_write_wav(const char *path)
+{
+    FILE *file;
+    uint32_t data_size = (uint32_t)(audio.sample_count * sizeof(int16_t));
+    uint32_t rate = audio.sample_rate ? audio.sample_rate : 44100;
+    uint8_t header[44];
+    size_t off = 0;
+
+    file = fopen(path, "wb");
+    if (!file) {
+        fprintf(stderr, "error: cannot create '%s': %s\n", path,
+                strerror(errno));
+        return false;
+    }
+
+    memcpy(header + off, "RIFF", 4); off += 4;
+    { uint32_t v = 36 + data_size; memcpy(header + off, &v, 4); off += 4; }
+    memcpy(header + off, "WAVEfmt ", 8); off += 8;
+    { uint32_t v = 16; memcpy(header + off, &v, 4); off += 4; }
+    { uint16_t v = 1; memcpy(header + off, &v, 2); off += 2; }
+    { uint16_t v = 2; memcpy(header + off, &v, 2); off += 2; }
+    { uint32_t v = rate; memcpy(header + off, &v, 4); off += 4; }
+    { uint32_t v = rate * 4; memcpy(header + off, &v, 4); off += 4; }
+    { uint16_t v = 4; memcpy(header + off, &v, 2); off += 2; }
+    { uint16_t v = 16; memcpy(header + off, &v, 2); off += 2; }
+    memcpy(header + off, "data", 4); off += 4;
+    memcpy(header + off, &data_size, 4); off += 4;
+
+    if (fwrite(header, 1, off, file) != off ||
+        (audio.sample_count != 0 &&
+         fwrite(audio.samples, sizeof(int16_t), audio.sample_count, file) !=
+             audio.sample_count) ||
+        fclose(file) != 0) {
+        fprintf(stderr, "error: cannot write WAV '%s': %s\n", path,
+                strerror(errno));
+        return false;
+    }
+    return true;
+}
+
+static bool audio_write_log(const char *path)
+{
+    static const char magic[8] = { 'G', 'B', 'A', 'U', 'D', 'I', 'O', 0 };
+    FILE *file;
+    uint32_t rate = audio.sample_rate ? audio.sample_rate : 44100;
+    size_t i;
+    bool ok = true;
+
+    file = fopen(path, "wb");
+    if (!file) {
+        fprintf(stderr, "error: cannot create '%s': %s\n", path,
+                strerror(errno));
+        return false;
+    }
+    if (!write_bytes(file, magic, sizeof(magic)) ||
+        !write_u32(file, 1) || !write_u32(file, rate) ||
+        !write_u32(file, 2) ||
+        !write_u32(file, (uint32_t)audio.run_count)) {
+        ok = false;
+    } else {
+        for (i = 0; i < audio.run_count; i++) {
+            if (!write_u32(file, audio.run_samples[i])) {
+                ok = false;
+                break;
+            }
+        }
+    }
+    if (fclose(file) != 0)
+        ok = false;
+    if (!ok)
+        fprintf(stderr, "error: cannot write audio log '%s'\n", path);
+    return ok;
 }
 
 static void input_poll_cb(void)
@@ -824,7 +1063,9 @@ static void usage(FILE *stream)
             "[--tick ADDR:SIZE [--tick-gate ADDR:SIZE] [--trace OUT] "
             "[--max-ticks N] [--input-tick]]\n"
             "             [--apu-trace OUT (--apu-counter ADDR:ADDR:ADDR | "
-            "--apu-head ADDR --apu-ring ADDR:SIZE)]\n");
+            "--apu-head ADDR --apu-ring ADDR:SIZE)]\n"
+            "             [--audio-out OUT.wav [--audio-log OUT]]\n"
+            "             [--watch ADDR:SIZE --watch-out OUT]\n");
 }
 
 /* The gamerom image carries this marker next to a one-byte boot-scene id,
@@ -1293,6 +1534,29 @@ int main(int argc, char **argv)
             opts.trace = argv[i];
         } else if (strcmp(arg, "--input-tick") == 0) {
             opts.input_tick = true;
+        } else if (strcmp(arg, "--watch") == 0) {
+            if (++i >= (uint32_t)argc)
+                goto bad_args;
+            if (!parse_address_size(argv[i], &opts.watch_address,
+                                    &opts.watch_width)) {
+                fprintf(stderr, "error: invalid watch address '%s' "
+                        "(expected ADDR:SIZE)\n", argv[i]);
+                usage(stderr);
+                return 2;
+            }
+            opts.have_watch = true;
+        } else if (strcmp(arg, "--watch-out") == 0) {
+            if (++i >= (uint32_t)argc)
+                goto bad_args;
+            opts.watch_out = argv[i];
+        } else if (strcmp(arg, "--audio-out") == 0) {
+            if (++i >= (uint32_t)argc)
+                goto bad_args;
+            opts.audio_out = argv[i];
+        } else if (strcmp(arg, "--audio-log") == 0) {
+            if (++i >= (uint32_t)argc)
+                goto bad_args;
+            opts.audio_log = argv[i];
         } else if (strcmp(arg, "--apu-trace") == 0) {
             if (++i >= (uint32_t)argc)
                 goto bad_args;
@@ -1384,6 +1648,10 @@ bad_args:
         fprintf(stderr, "error: --input-tick requires --input\n");
         return 2;
     }
+    if (opts.have_watch != (opts.watch_out != NULL)) {
+        fprintf(stderr, "error: --watch and --watch-out are used together\n");
+        return 2;
+    }
     if (opts.apu_trace) {
         bool ram = opts.have_apu_head || opts.have_apu_ring;
         if (opts.have_apu_counter && ram) {
@@ -1439,6 +1707,7 @@ bad_args:
     RESOLVE(init, "retro_init");
     RESOLVE(deinit, "retro_deinit");
     RESOLVE(run, "retro_run");
+    RESOLVE(get_system_av_info, "retro_get_system_av_info");
     RESOLVE(load_game, "retro_load_game");
     RESOLVE(unload_game, "retro_unload_game");
     RESOLVE(get_memory_data, "retro_get_memory_data");
@@ -1473,6 +1742,20 @@ bad_args:
         goto cleanup;
     }
 
+    if (opts.audio_out || opts.audio_log) {
+        struct retro_system_av_info av;
+
+        audio_enabled = true;
+        memset(&av, 0, sizeof(av));
+        core.get_system_av_info(&av);
+        if (av.timing.sample_rate > 0)
+            audio.sample_rate = (uint32_t)(av.timing.sample_rate + 0.5);
+        if (audio.sample_rate == 0) {
+            fprintf(stderr, "error: core reported no audio sample rate\n");
+            goto cleanup;
+        }
+    }
+
     ram_data = core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
     ram_size = core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
 
@@ -1503,6 +1786,23 @@ bad_args:
         free(sram_data);
     }
 
+    if (opts.have_watch) {
+        if (!ram_data || ram_size == 0) {
+            fprintf(stderr, "error: core did not expose system RAM\n");
+            goto cleanup;
+        }
+        watch.address = opts.watch_address;
+        watch.width = opts.watch_width;
+        if (!ram_value(ram_data, ram_size, watch.address, watch.width,
+                       &watch.previous)) {
+            fprintf(stderr, "error: watch address 0x%X is outside the "
+                    "%zu-byte RAM dump\n", watch.address, ram_size);
+            goto cleanup;
+        }
+        watch.initial = watch.previous;
+        watch.have_previous = true;
+    }
+
     if (!apu_start(&opts, handle, ram_data, ram_size))
         goto cleanup;
 
@@ -1519,6 +1819,8 @@ bad_args:
 
             input_mask = 0;
             core.run();
+            audio_mark_run();
+            watch_poll(ram_data, ram_size, i);
             if (video_error) {
                 fprintf(stderr, "error: %s\n", video_error_message);
                 goto cleanup;
@@ -1615,6 +1917,8 @@ bad_args:
             else
                 input_mask = mask_for_frame(i);
             core.run();
+            audio_mark_run();
+            watch_poll(ram_data, ram_size, i);
             if (video_error) {
                 fprintf(stderr, "error: %s\n", video_error_message);
                 goto cleanup;
@@ -1672,6 +1976,8 @@ bad_args:
         for (i = 0; i < opts.frames; i++) {
             input_mask = mask_for_frame(i);
             core.run();
+            audio_mark_run();
+            watch_poll(ram_data, ram_size, i);
             if (video_error) {
                 fprintf(stderr, "error: %s\n", video_error_message);
                 goto cleanup;
@@ -1684,6 +1990,17 @@ bad_args:
 
     if (!apu_finish())
         goto cleanup;
+
+    if (audio.error)
+        goto cleanup;
+    if (opts.audio_out && !audio_write_wav(opts.audio_out))
+        goto cleanup;
+    if (opts.audio_log && !audio_write_log(opts.audio_log))
+        goto cleanup;
+    if (opts.watch_out) {
+        if (!watch_write(opts.watch_out))
+            goto cleanup;
+    }
 
     if ((opts.raw || opts.png) && !have_frame) {
         fprintf(stderr, "error: no video frame was produced\n");
@@ -1740,6 +2057,9 @@ cleanup:
     free(rom_data);
     free(frame_rgb);
     free(input_events);
+    free(audio.samples);
+    free(audio.run_samples);
+    free(watch.changes);
 
     if (ok)
         rc = 0;

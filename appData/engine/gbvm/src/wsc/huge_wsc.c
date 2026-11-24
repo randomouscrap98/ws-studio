@@ -12,6 +12,7 @@
 #include "compat.h"
 #include "hUGEDriver.h"
 #include "huge_wsc.h"
+#include "wsc_sound.h"
 
 huge_apu_t huge_apu;
 huge_apu_log_entry_t huge_apu_log[HUGE_APU_LOG_SIZE] WSC_UPPER_RAM;
@@ -19,6 +20,10 @@ volatile uint16_t huge_apu_log_head;
 
 volatile unsigned char hUGE_current_wave;
 volatile unsigned char hUGE_mute_mask;
+
+/* Monotonic driver ticks since the last huge_song_init.  The oracle uses it
+ * because an all-muted song produces no APU writes to count. */
+volatile uint16_t huge_driver_ticks;
 
 #define NO_NOTE 90
 #define HUGE_NO_WAVE 100
@@ -97,6 +102,7 @@ void huge_apu_write(uint8_t reg, uint8_t value) {
      * NR52 and the engine only writes it through music_init(). */
     huge_apu.regs[reg] = value;
     huge_apu_log_write(reg, value);
+    wsc_sound_apu_write(reg, value);
 }
 
 static uint16_t note_period(uint8_t note) {
@@ -811,6 +817,7 @@ void huge_song_init(const hUGESong_t FAR *song) {
     huge_song_reset_state();
     huge_song_reset_wave();
     load_patterns(0);
+    huge_driver_ticks = 0;
 
     /* The GB driver zeroes its tick counter in hUGE_init.  Mark the new
      * group so the oracle can start a song segment here. */
@@ -846,6 +853,7 @@ void huge_song_tick(void) {
 
     tick_time();
     huge.group++;
+    huge_driver_ticks = (uint16_t)(huge_driver_ticks + 1);
 }
 
 uint16_t huge_driver_groups(void) {

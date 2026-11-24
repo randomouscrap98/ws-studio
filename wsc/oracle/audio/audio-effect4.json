@@ -1,0 +1,18 @@
+{
+  "name": "audio-effect4",
+  "variant": "audio-effect4",
+  "kind": "effect",
+  "frames": 600,
+  "wscFrames": 758,
+  "gb": {
+    "startSceneId": "4e26a44e-ca20-448d-b47a-9982231bf69f",
+    "startX": 14,
+    "startY": 41
+  },
+  "wsc": {
+    "bootId": 2
+  },
+  "ticks": 120,
+  "effect": 4,
+  "pitch": true
+}

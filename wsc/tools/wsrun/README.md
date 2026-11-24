@@ -28,6 +28,8 @@ wsc/build/wsrun --core SO --rom ROM --frames N \
     [--sram-in FILE] [--sram-out FILE] \
     [--tick ADDR:SIZE [--tick-gate ADDR:SIZE] [--trace OUT] [--max-ticks N] [--input-tick]] \
     [--apu-trace OUT (--apu-counter COUNTER:INIT:DOSOUND | --apu-head ADDR --apu-ring ADDR:SIZE)]
+    [--audio-out OUT.wav [--audio-log OUT]]
+    [--watch ADDR:SIZE --watch-out OUT]
 ```
 
 - `--frames N` runs `retro_run` exactly N times, as fast as possible. With
@@ -79,6 +81,17 @@ wsc/build/wsrun --core SO --rom ROM --frames N \
   (`--apu-head ADDR --apu-ring ADDR:SIZE`) drains the engine's RAM ring
   (`huge_apu_log`); the ring size must be a power of two. `apu_oracle.py`
   uses both modes.
+- `--audio-out OUT.wav` writes the core's stereo audio as 16-bit PCM WAV
+  (the sample rate comes from `retro_get_system_av_info`, so SameBoy may
+  produce 384 kHz and beetle-wswan 44.1 kHz). `--audio-log OUT` writes a
+  `GBAUDIO\0` file: version, sample rate, channels and run count as u32,
+  then one cumulative sample count after every `retro_run`. The audio oracle
+  uses the log to turn an APU trace marker's frame into a sample position.
+- `--watch ADDR:SIZE --watch-out OUT` records every change of a RAM value.
+  The `GBWATCH\0` file has version, width, the initial value and the change
+  count as u32, then `(frame, value)` u32 pairs. `frame` is the `retro_run`
+  index (relative to the marker, like the input file). The audio oracle
+  watches `sfx_play_bank` to find when an effect starts.
 - `--boot-id N` patches the byte following the `WSCBOOT` marker in the
   loaded ROM image. The gamerom image uses it to select a start scene from
   its run-time table; the patch is in memory only.

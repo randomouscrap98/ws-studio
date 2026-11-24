@@ -1,0 +1,53 @@
+[
+  {
+    "file": "scenes/town/sample_town/scene.gbsres",
+    "path": "script",
+    "value": [
+      {
+        "id": "c370008-0000-4000-8000-000000000008",
+        "command": "EVENT_MUSIC_PLAY",
+        "args": {
+          "musicId": "9aac47ff-51d7-48bf-9f15-1ce01b3872a4",
+          "loop": true
+        }
+      },
+      {
+        "id": "c370009-0000-4000-8000-000000000009",
+        "command": "EVENT_WAIT",
+        "args": {
+          "time": {
+            "type": "number",
+            "value": 0.6666666666666666
+          },
+          "frames": {
+            "type": "number",
+            "value": 40
+          }
+        }
+      },
+      {
+        "id": "c370010-0000-4000-8000-000000000010",
+        "command": "EVENT_MUTE_CHANNEL",
+        "args": {
+          "channels": [
+            1
+          ]
+        }
+      },
+      {
+        "id": "c370011-0000-4000-8000-000000000011",
+        "command": "EVENT_WAIT",
+        "args": {
+          "time": {
+            "type": "number",
+            "value": 10.0
+          },
+          "frames": {
+            "type": "number",
+            "value": 600
+          }
+        }
+      }
+    ]
+  }
+]

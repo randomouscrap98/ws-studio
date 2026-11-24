@@ -1,0 +1,44 @@
+[
+  {
+    "file": "scenes/town/sample_town/scene.gbsres",
+    "path": "script",
+    "value": [
+      {
+        "id": "c370020-0000-4000-8000-000000000020",
+        "command": "EVENT_MUSIC_PLAY",
+        "args": {
+          "musicId": "9e63fcea-bb03-4921-81df-6f223d2044ad",
+          "loop": true
+        }
+      },
+      {
+        "id": "c370021-0000-4000-8000-000000000021",
+        "command": "EVENT_WAIT",
+        "args": {
+          "time": {
+            "type": "number",
+            "value": 0.16666666666666666
+          },
+          "frames": {
+            "type": "number",
+            "value": 10
+          }
+        }
+      },
+      {
+        "id": "c370022-0000-4000-8000-000000000022",
+        "command": "EVENT_WAIT",
+        "args": {
+          "time": {
+            "type": "number",
+            "value": 10.0
+          },
+          "frames": {
+            "type": "number",
+            "value": 600
+          }
+        }
+      }
+    ]
+  }
+]

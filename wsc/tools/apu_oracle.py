@@ -96,12 +96,81 @@ def reg_name(reg):
     return names.get(reg, "reg[0x{:02X}]".format(reg))
 
 
+def compare_stop_by_cut(gb, wsc, gb_markers, wsc_markers):
+    """Compare the change/stop route up to the frame-scripted stop.
+
+    Both platforms now tick the driver at 64 Hz wall-clock, but EVENT_WAIT
+    counts engine frames, and the WSC frame clock is 75.47 Hz against the
+    GB's 59.73 Hz.  The WSC stop therefore lands on an earlier song tick.
+    The per-driver-tick write streams still have to be identical up to that
+    point, and both must end with the same eight-write music-stop cut.
+    """
+    if not gb or not wsc:
+        return {"ok": False, "kind": "empty", "groups": 0, "writes": 0}
+    gb_cut = len(gb) - 1
+    wsc_cut = len(wsc) - 1
+
+    def is_cut(record):
+        regs = {reg for reg, value in record["pairs"] if value == 0}
+        retrigger = {(reg, value) for reg, value in record["pairs"]
+                     if value == 0xC0}
+        return (0x02 in regs and 0x07 in regs and 0x0C in regs and
+                0x11 in regs and len(retrigger) >= 3 and
+                any(reg == 0x15 and value == 0xFF
+                    for reg, value in record["pairs"]))
+
+    if not is_cut(gb[gb_cut]) or not is_cut(wsc[wsc_cut]):
+        return {"ok": False, "kind": "no-cut", "groups": 0, "writes": 0,
+                "gb_last": gb[gb_cut]["pairs"],
+                "wsc_last": wsc[wsc_cut]["pairs"]}
+
+    prefix = min(gb_cut, wsc_cut)
+    writes = 0
+    for index in range(prefix):
+        left = gb[index]
+        right = wsc[index]
+        writes += sum(1 for reg, _value in left["pairs"]
+                      if reg != APU_MARKER)
+        if left["pairs"] != right["pairs"]:
+            for pair_index, (a, b) in enumerate(zip(left["pairs"],
+                                                    right["pairs"])):
+                if a != b:
+                    return {"ok": False, "kind": "diverged", "groups": index,
+                            "driver_tick": left["group"], "pair": pair_index,
+                            "gb": a, "wsc": b, "writes": writes}
+            return {"ok": False, "kind": "count", "groups": index,
+                    "driver_tick": left["group"],
+                    "pair": min(len(left["pairs"]), len(right["pairs"])),
+                    "gb": ("count", len(left["pairs"]), left["pairs"]),
+                    "wsc": ("count", len(right["pairs"]), right["pairs"]),
+                    "writes": writes}
+
+    if gb[gb_cut]["pairs"] != wsc[wsc_cut]["pairs"]:
+        return {"ok": False, "kind": "cut-mismatch", "groups": prefix,
+                "writes": writes, "gb_last": gb[gb_cut]["pairs"],
+                "wsc_last": wsc[wsc_cut]["pairs"]}
+
+    return {"ok": True, "kind": "stop-by-cut", "groups": prefix,
+            "writes": writes, "gb_remaining": gb_cut - prefix,
+            "wsc_remaining": wsc_cut - prefix,
+            "cut": wsc[wsc_cut]["pairs"],
+            "gb_markers": len(gb_markers), "wsc_markers": len(wsc_markers),
+            "gb_start_group": gb[0]["group"],
+            "wsc_start_group": wsc[0]["group"],
+            "gb_groups": len(gb), "wsc_groups": len(wsc),
+            "last_gb": gb[gb_cut]["pairs"],
+            "last_wsc": wsc[wsc_cut]["pairs"]}
+
+
 def compare(config, gb, wsc):
     start_selector = config.get("startMarker", "last")
     gb_start, gb_markers = choose_start(gb, start_selector)
     wsc_start, wsc_markers = choose_start(wsc, start_selector)
     gb = gb[gb_start:]
     wsc = wsc[wsc_start:]
+
+    if config.get("stopBy") == "cut":
+        return compare_stop_by_cut(gb, wsc, gb_markers, wsc_markers)
 
     limit = int(config.get("apuTicks", 0))
     available = min(len(gb), len(wsc))
@@ -208,7 +277,22 @@ def run_config(path, verbose=False):
     gb = load_trace(gb_trace)
     wsc = load_trace(wsc_trace)
     result = compare(config, gb, wsc)
+    if result.get("kind") == "stop-by-cut" and result["ok"]:
+        if verbose:
+            print("  markers GB {}, WSC {} (GB groups {}, WSC groups {})".format(
+                result["gb_markers"], result["wsc_markers"],
+                result["gb_groups"], result["wsc_groups"]))
+        print("  {}: {} song ticks compared before the stop, {} writes; "
+              "GB had {} more music ticks after the WSC frame-based stop; "
+              "both cut with {}".format(
+                  config["name"], result["groups"], result["writes"],
+                  result["gb_remaining"] - result["wsc_remaining"],
+                  ", ".join("{}={:02X}".format(reg_name(r), v)
+                            for r, v in result["cut"])))
+        return result
     if not result["ok"]:
+        if result.get("kind") in ("no-cut", "cut-mismatch"):
+            raise ApuError("{}: {}".format(config["name"], result["kind"]))
         pair_index = result["pair"]
         gb_pair = result["gb"]
         wsc_pair = result["wsc"]

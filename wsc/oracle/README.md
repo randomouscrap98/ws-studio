@@ -250,3 +250,31 @@ dump (C000-CFFF is bank 0, D000-DFFF is bank 1, the GBDK default).
 Struct offsets are compiled at run time by the real toolchains: an
 `offsetof(actor_t, ...)` probe is assembled with SDCC (GB) and compiled with
 gcc-ia16 (WSC). This is why the two actor layouts differ (56 vs 68 bytes).
+
+## Audio oracle (`make -C wsc audio-oracle`)
+
+`tools/audio_oracle.py` runs a project variant in both cores with wsrun's
+WAV capture and compares one 1/64 s driver-tick window at a time:
+
+* **Pitch** is compared as the scale between the two normalised
+  autocorrelation curves. That avoids choosing an octave from a complex
+  wavetable instrument, while still moving every autocorrelation peak by the
+  frequency ratio (a 2% pitch error is measured as 2%). The search covers
+  scale 0.6..1.4, so the GB pulse formula (26.8% high) is outside tolerance.
+* **Amplitude** is the mean-removed RMS of the tick, compared in dB after one
+  global gain fit. Note-edge ticks (a 1/64 s window that straddles a DAC
+  start or cut) and ticks below 10% of peak are excluded; the interior of
+  every note is compared.
+
+Tolerances are stated in `tools/audio_oracle.py`: pitch median <= 3% and
+95th percentile <= 6%; amplitude median <= 1.5 dB and 95th percentile <=
+3 dB. Noise channels are envelope-only, because their "fundamental" is the
+LFSR clock rather than a musical pitch. Solo runs use `EVENT_MUTE_CHANNEL`;
+the shared-channel run keeps music on duty 2 while effect 0 takes that
+channel over.
+
+`wsc/oracle/audio/` holds the song, solo, effect and shared-channel configs;
+`wsc/oracle/variants/audio-*.json` are the Sample Town script variants they
+use. `outside` is Rulz_Outside (wave instruments and noise); `drums` is
+Tronimal_DrumsExample (noise drums). Effect 0, 4 and 7 are from the bundled
+Tronimal sound-effect asset; effect 0 interrupts duty-2 music.

@@ -60,6 +60,7 @@ void music_init_events(uint8_t preserve) BANKED;
 void music_events_update(void) NONBANKED;
 uint8_t music_events_poll(void) BANKED;
 void music_play_isr(void);
+void music_update(void);
 void music_pause(uint8_t pause);
 
 uint8_t sfx_play_isr(void);

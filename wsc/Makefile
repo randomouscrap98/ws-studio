@@ -26,7 +26,7 @@ HOST_SRCS := $(GBVM_CORE)/vm.c $(GBVM_CORE)/vm_dispatch.c \
 HOST_DEPS := $(HOST_SRCS) $(GBVM_INCLUDE)/vm.h $(WSC_DIR)vmtest/vm_bytecode.h
 
 .PHONY: test test-negative wsrun gb-core gb-oracle gb-platform-smoke apu-oracle \
-	parallax-visual vertical-visual vertical-switch host-test gen-dispatch \
+	audio-oracle parallax-visual vertical-visual vertical-switch host-test gen-dispatch \
 	s2c-check s2c-equiv d2c-equiv product
 
 # Build a product ROM from an exported project. The CLI command `make:wsc`
@@ -63,6 +63,13 @@ gb-platform-smoke: wsrun gb-core
 apu-oracle: wsrun gb-core
 	$(MAKE) -C $(WSC_DIR)gamerom
 	$(PYTHON) $(WSC_DIR)tools/apu_oracle.py --all
+
+# Compare captured GB and WSC audio per 64 Hz driver tick: fundamental
+# pitch (autocorrelation-lag scale) and amplitude envelope, for solo
+# channels, the mix and three sound effects.
+audio-oracle: wsrun gb-core
+	$(MAKE) -C $(WSC_DIR)gamerom
+	$(PYTHON) $(WSC_DIR)tools/audio_oracle.py --all
 
 # Captures GB and WSC frames at a few ticks and checks each parallax band's
 # horizontal offset against the GB reference render.

@@ -1,0 +1,24 @@
+{
+  "name": "audio-drums-mix",
+  "variant": "audio-drums",
+  "kind": "song",
+  "frames": 1400,
+  "wscFrames": 1769,
+  "gb": {
+    "startSceneId": "4e26a44e-ca20-448d-b47a-9982231bf69f",
+    "startX": 14,
+    "startY": 41
+  },
+  "wsc": {
+    "bootId": 2
+  },
+  "ticks": 900,
+  "skipTicks": 10,
+  "channels": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "pitch": false
+}

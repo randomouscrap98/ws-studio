@@ -1,0 +1,21 @@
+{
+  "name": "audio-drums-ch3",
+  "variant": "audio-drums-ch3",
+  "kind": "song",
+  "frames": 1400,
+  "wscFrames": 1769,
+  "gb": {
+    "startSceneId": "4e26a44e-ca20-448d-b47a-9982231bf69f",
+    "startX": 14,
+    "startY": 41
+  },
+  "wsc": {
+    "bootId": 2
+  },
+  "ticks": 900,
+  "skipTicks": 60,
+  "channels": [
+    2
+  ],
+  "pitch": false
+}
