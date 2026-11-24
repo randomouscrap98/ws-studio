@@ -24,6 +24,7 @@ OBJDIR		:= $(BUILDDIR)/obj
 ROM		?= $(BUILDDIR)/product.wsc
 ELF		:= $(BUILDDIR)/product.elf
 STAGE		:= $(BUILDDIR)/product_stage1.elf
+AAD_STAMP	:= $(BUILDDIR)/aad_check.stamp
 D2C		 := $(WSC_DIR)tools/d2c.py
 D2C_TS_RUNNER	 := $(WSC_DIR)tools/d2c-ts.js
 D2C_TS		 := $(ROOT_DIR)/src/lib/compiler/wsc/d2c.ts
@@ -99,7 +100,7 @@ COMMON_OBJS	:= $(ENGINE_OBJS) $(DATA_OBJS) $(STATES_OBJ) $(S2C_OBJ)
 all: $(CONVERTER_STAMP)
 	@$(MAKE) --no-print-directory -C $(CURDIR) all-rom
 
-all-rom: $(ROM) $(ELF)
+all-rom: $(ROM) $(ELF) $(AAD_STAMP)
 
 product-check:
 	@test -d $(EXPORT_DIR)/src/data || { \
@@ -132,6 +133,13 @@ $(ROM): $(STAGE) $(PRODUCT_DIR)wfconfig.toml
 $(ELF): $(ROM) $(PRODUCT_DIR)wfconfig.toml
 	@echo "  ROM     $(ROM) (ELF rebuilt)"
 	$(BUILDROM) -o $(ROM) --output-elf $(ELF) $(STAGE)
+
+# gcc-ia16 may emit AAD/AAM with a non-10 immediate, which the V30MZ
+# mis-executes.  Every product image is checked before it is accepted.
+$(AAD_STAMP): $(ELF) $(AAD_CHECK)
+	@echo "  CHECK   $(ELF) (AAD/AAM)"
+	$(PYTHON) $(AAD_CHECK) $(ELF)
+	@touch $@
 
 $(STAGE): $(COMMON_OBJS) $(BOOTSTRAP_OBJ)
 	@echo "  LD      $@"

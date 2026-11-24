@@ -107,7 +107,7 @@ def compare_frames(actual, reference, width, label):
                     tuple(reference[start:start + 3])))
 
 
-def run_wsrun(boot_id, orientation, tick, out_dir, tag):
+def run_wsrun(boot_id, orientation, tick, out_dir, tag, screen_width=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     raw_path = out_dir / (tag + ".rgb")
     ram_path = out_dir / (tag + ".ram")
@@ -121,6 +121,8 @@ def run_wsrun(boot_id, orientation, tick, out_dir, tag):
         "--max-ticks", str(tick),
         "--raw", str(raw_path), "--ram", str(ram_path),
     ]
+    if screen_width is not None:
+        argv.extend(["--screen-width", str(screen_width)])
     proc = subprocess.run(argv, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True)
     if proc.returncode != 0:
@@ -130,7 +132,8 @@ def run_wsrun(boot_id, orientation, tick, out_dir, tag):
 
 
 def build_reference(export, project, scene, start_x, start_y, orientation,
-                    ram, layout, tick, init_effects=None, timer_runs=None):
+                    ram, layout, tick, init_effects=None, timer_runs=None,
+                    screen_width=PHYSICAL_W):
     symbols = {
         name: boot.elf_symbol_address(ELF, name)
         for name in ("scroll_x", "scroll_y", "scroll_center_x",
@@ -150,7 +153,7 @@ def build_reference(export, project, scene, start_x, start_y, orientation,
     if orientation == "vertical":
         screen_w, screen_h = LOGICAL_W, LOGICAL_H
     else:
-        screen_w, screen_h = PHYSICAL_W, PHYSICAL_H
+        screen_w, screen_h = screen_width, PHYSICAL_H
 
     start_dir = boot.parse_start_dir(export.export_dir)
     scene_meta = export.scene(scene)

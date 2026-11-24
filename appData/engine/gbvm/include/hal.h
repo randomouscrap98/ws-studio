@@ -69,6 +69,8 @@ void hal_screen_set_width(uint16_t width_px);
 #define HAL_ORIENTATION_VERTICAL   1
 uint8_t hal_orientation(void);
 void hal_screen_set_vertical(void);
+/* Switches at run time.  Returning to horizontal restores the width the game
+ * used before it went vertical (160 or 224 px). */
 void hal_screen_switch_orientation(uint8_t orientation);
 
 /* Number of vblank frames the last runtime orientation switch took. */

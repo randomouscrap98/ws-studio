@@ -954,10 +954,22 @@ def read_trace(path, cls):
 
 
 def excluded_actor_fields(config):
+    """Per-actor field opt-ins: {actor index: {field, ...}}.
+
+    Each entry names the actor and explains why those fields cannot match on
+    this route.  This is not a general tolerance: only the listed fields of
+    that one actor are skipped; every other value stays compared every tick.
+    """
     result = {}
     for item in config.get("compare", {}).get("excluded", []):
         if item.get("category") == "actor_fields":
-            result[int(item["actor"])] = set(item.get("fields", ()))
+            actor = int(item["actor"])
+            fields = item.get("fields", ())
+            if not isinstance(fields, list) or not fields:
+                raise OracleError(
+                    "actor_fields exclusion for actor {} needs a field list"
+                    .format(actor))
+            result[actor] = set(fields)
     return result
 
 
@@ -1470,8 +1482,9 @@ def run_pair(config, workdir):
         for item in mode_exclusions(config, mode):
             why = item.get("why", "")
             if item.get("category") == "actor_fields":
-                print("excluded actor[{}] {} ({}).".format(
-                    item["actor"], item.get("name", "fields"), why))
+                print("excluded actor[{}] {} fields {} ({}).".format(
+                    item["actor"], item.get("name", "unnamed"),
+                    ",".join(item.get("fields", ())), why))
             else:
                 print("excluded {} ({}).".format(item["category"], why))
     return 0

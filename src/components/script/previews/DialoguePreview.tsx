@@ -2,16 +2,26 @@ import keyBy from "lodash/keyBy";
 import uniq from "lodash/uniq";
 import React, { FC, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppSelector } from "store/hooks";
-import { textNumNewlines } from "shared/lib/helpers/trimlines";
 import {
   avatarSelectors,
   fontSelectors,
 } from "store/features/entities/entitiesSelectors";
-import { loadFont, drawFrame, drawFill, drawText } from "./TextPreviewHelper";
+import {
+  loadFont,
+  drawFrame,
+  drawFill,
+  drawText,
+  measureTextLines,
+} from "./TextPreviewHelper";
 import { assetURL } from "shared/lib/helpers/assets";
 import { calculateTextBoxHeight } from "shared/lib/helpers/dialogue";
 import { FontData } from "shared/lib/helpers/fonts";
-import { WSC_SCREEN_WIDTH, WSC_SCREEN_WIDTH_PX } from "consts";
+import {
+  WSC_SCREEN_WIDTH,
+  WSC_SCREEN_WIDTH_PX,
+  WSC_SCREEN_HEIGHT,
+  WSC_SCREEN_HEIGHT_PX,
+} from "consts";
 
 interface DialoguePreviewProps {
   text: string;
@@ -24,6 +34,8 @@ interface DialoguePreviewProps {
   minHeight?: number;
   maxHeight?: number;
   scale?: number;
+  /** Runtime box anchor; the engine bottom-anchors standard dialogue. */
+  position?: "top" | "bottom";
 }
 
 export const DialoguePreview: FC<DialoguePreviewProps> = ({
@@ -37,6 +49,7 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
   minHeight = 4,
   maxHeight = 7,
   scale = 1,
+  position = "bottom",
 }) => {
   const uiVersion = useAppSelector((state) => state.editor.uiVersion);
   const avatarAsset = useAppSelector((state) =>
@@ -149,8 +162,18 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
       // eslint-disable-next-line no-self-assign
       canvas.width = canvas.width;
       if (ctx) {
-        const textLines = textNumNewlines(text);
         const tileWidth = WSC_SCREEN_WIDTH;
+        const frameInset = showFrame ? 1 : 0;
+        const avatarInset = avatarId ? 2 : 0;
+        const wrapWidth =
+          Math.max(1, tileWidth - frameInset - avatarInset - textX) * 8;
+        const textLines = measureTextLines(
+          text,
+          wrapWidth,
+          fontsData,
+          defaultFontId,
+          fonts[0]?.id,
+        ).length;
         const tileHeight = calculateTextBoxHeight({
           textLines,
           textY,
@@ -159,39 +182,35 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
           maxHeight,
           showFrame,
         });
-        canvas.width = tileWidth * 8;
-        canvas.height = tileHeight * 8;
-        if (showFrame) {
-          drawFrame(ctx, frameImage, tileWidth, tileHeight);
-        } else if (showFill) {
-          drawFill(ctx, frameImage, tileWidth, tileHeight);
-        }
-        if (avatarId) {
-          if (avatarImage) {
-            ctx.drawImage(avatarImage, 8, 8);
+        const boxY = position === "top" ? 0 : WSC_SCREEN_HEIGHT - tileHeight;
+
+        canvas.width = WSC_SCREEN_WIDTH_PX;
+        canvas.height = WSC_SCREEN_HEIGHT_PX;
+
+        if (showFrame || showFill) {
+          ctx.save();
+          ctx.translate(0, boxY * 8);
+          if (showFrame) {
+            drawFrame(ctx, frameImage, tileWidth, tileHeight);
+          } else {
+            drawFill(ctx, frameImage, tileWidth, tileHeight);
           }
-          drawText(
-            ctx,
-            text,
-            Math.max(0, 16 + 8 * textX),
-            Math.max(0, 8 * textY),
-            textHeight,
-            fontsData,
-            defaultFontId,
-            fonts[0]?.id,
-          );
-        } else {
-          drawText(
-            ctx,
-            text,
-            Math.max(0, 8 * textX),
-            Math.max(0, 8 * textY),
-            textHeight,
-            fontsData,
-            defaultFontId,
-            fonts[0]?.id,
-          );
+          ctx.restore();
         }
+        if (avatarId && avatarImage) {
+          ctx.drawImage(avatarImage, 8, boxY * 8 + 8);
+        }
+        drawText(
+          ctx,
+          text,
+          Math.max(0, 8 * (textX + avatarInset)),
+          Math.max(0, boxY * 8 + 8 * textY),
+          textHeight,
+          fontsData,
+          defaultFontId,
+          fonts[0]?.id,
+          wrapWidth,
+        );
       }
       setDrawn(true);
     }
@@ -211,6 +230,7 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
     minHeight,
     textHeight,
     showFill,
+    position,
   ]);
 
   // Keep track of component's mounted state to allow detecting if component still mounted when
@@ -226,9 +246,10 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
     <canvas
       ref={ref}
       width={WSC_SCREEN_WIDTH_PX}
-      height={48}
+      height={WSC_SCREEN_HEIGHT_PX}
       style={{
         width: WSC_SCREEN_WIDTH_PX * scale,
+        height: WSC_SCREEN_HEIGHT_PX * scale,
         imageRendering: "pixelated",
         opacity: drawn ? 1 : 0,
       }}

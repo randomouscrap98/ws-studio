@@ -18,6 +18,10 @@
  * rotation and the repaint.  Tests read this after the switch. */
 uint16_t hal_orientation_switch_frames;
 
+/* Horizontal width the game had before entering vertical.  A 160 px game
+ * must come back at 160 px, not the display's full 224 px. */
+static uint16_t hal_horizontal_width_px = 224;
+
 void hal_screen_switch_orientation(uint8_t orientation) {
     uint8_t target = (orientation == HAL_ORIENTATION_VERTICAL)
         ? HAL_ORIENTATION_VERTICAL
@@ -35,6 +39,7 @@ void hal_screen_switch_orientation(uint8_t orientation) {
     window_closed = !hal_window_visible();
 
     if (target == HAL_ORIENTATION_VERTICAL) {
+        hal_horizontal_width_px = hal_screen_w_px;
         /* Replace the scene's parallax bands before the repaint: vertical
          * mode has no horizontal split. */
         hal_parallax_vertical_enter();
@@ -44,7 +49,7 @@ void hal_screen_switch_orientation(uint8_t orientation) {
         hal_wsc_rotate_tiles(WSC_TILE_BG_BANK0_BASE, 768, 1);
     } else {
         hal_wsc_rotate_tiles(WSC_TILE_BG_BANK0_BASE, 768, -1);
-        hal_screen_set_width(224);
+        hal_screen_set_width(hal_horizontal_width_px);
         hal_parallax_vertical_leave();
     }
 

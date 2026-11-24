@@ -506,9 +506,14 @@ C38_MODES = {
 }
 
 
-def wrapped_line_count(data, font, wrap_px):
-    """Rows the text occupies at wrap_px, mirroring the engine scanner."""
-    lines, width, i = 1, 0, 0
+def wrap_lines(data, font, wrap_px):
+    """The visible lines after per-character wrapping at wrap_px.
+
+    Control codes are consumed the same way as ui_text_wrapped_lines() and
+    ui_draw_text_buffer_char(); only printable bytes are returned.
+    """
+    lines = [bytearray()]
+    width, i = 0, 0
     while i < len(data):
         ch = data[i]
         i += 1
@@ -529,18 +534,24 @@ def wrapped_line_count(data, font, wrap_px):
         elif ch == 0x09:
             continue
         elif ch in (0x0A, 0x0D):
-            lines += 1
+            lines.append(bytearray())
             width = 0
             continue
         letter = font.recode[ch & font.mask] \
             if (font.attr & FONT_RECODE) else ch
         gw = font.widths[letter]
         if wrap_px and width and width + gw > wrap_px:
-            lines += 1
+            lines.append(bytearray())
             width = gw
         else:
             width += gw
-    return lines
+        lines[-1].append(ch)
+    return [bytes(line).decode("latin-1") for line in lines]
+
+
+def wrapped_line_count(data, font, wrap_px):
+    """Rows the text occupies at wrap_px, mirroring the engine scanner."""
+    return len(wrap_lines(data, font, wrap_px))
 
 
 def build_c38_box(box_w, box_h):

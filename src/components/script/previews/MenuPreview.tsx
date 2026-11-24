@@ -6,7 +6,12 @@ import { fontSelectors } from "store/features/entities/entitiesSelectors";
 import { loadFont, drawFrame, drawText } from "./TextPreviewHelper";
 import { assetURL } from "shared/lib/helpers/assets";
 import { FontData } from "shared/lib/helpers/fonts";
-import { WSC_SCREEN_WIDTH, WSC_SCREEN_WIDTH_PX } from "consts";
+import {
+  WSC_SCREEN_WIDTH,
+  WSC_SCREEN_WIDTH_PX,
+  WSC_SCREEN_HEIGHT,
+  WSC_SCREEN_HEIGHT_PX,
+} from "consts";
 
 interface MenuPreviewProps {
   items: string[];
@@ -90,16 +95,33 @@ export const MenuPreview: FC<MenuPreviewProps> = ({ items, layout }) => {
       // eslint-disable-next-line no-self-assign
       canvas.width = canvas.width;
       if (ctx) {
-        const tileWidth = layout === "dialogue" ? WSC_SCREEN_WIDTH : 10;
-        const tileHeight =
-          (layout === "dialogue" ? Math.min(items.length, 4) : items.length) +
-          2;
-        canvas.width = tileWidth * 8;
-        canvas.height = tileHeight * 8;
+        const isDialogue = layout === "dialogue";
+        // The engine puts a right-half menu at hal_screen_w / 2 and gives a
+        // choice the full width.  Both are framed boxes at the bottom edge.
+        const tileWidth = isDialogue ? WSC_SCREEN_WIDTH : WSC_SCREEN_WIDTH / 2;
+        const boxX = isDialogue ? 0 : tileWidth;
+        const rowCount = isDialogue
+          ? Math.min(items.length, 4)
+          : items.length;
+        const tileHeight = rowCount + 2;
+        const boxY = WSC_SCREEN_HEIGHT - tileHeight;
+        const textX = 2;
+        const frameInset = 1;
+        const wrapWidth = (tileWidth - frameInset - textX) * 8;
+
+        canvas.width = WSC_SCREEN_WIDTH_PX;
+        canvas.height = WSC_SCREEN_HEIGHT_PX;
+        ctx.save();
+        ctx.translate(boxX * 8, boxY * 8);
         drawFrame(ctx, frameImage, tileWidth, tileHeight);
+        ctx.restore();
+
         items.forEach((item, i) => {
-          const x = layout === "dialogue" ? 16 + 9 * 8 * Math.floor(i / 4) : 16;
-          const y = layout === "dialogue" ? 8 + (i % 4) * 8 : 8 + i * 8;
+          const x = isDialogue
+            ? (textX + 9 * Math.floor(i / 4)) * 8
+            : (boxX + textX) * 8;
+          const y =
+            (boxY + 1 + (isDialogue ? i % 4 : i)) * 8;
           drawText(
             ctx,
             item || `Item ${i + 1}`,
@@ -109,9 +131,10 @@ export const MenuPreview: FC<MenuPreviewProps> = ({ items, layout }) => {
             fontsData,
             defaultFontId,
             fonts[0]?.id,
+            wrapWidth,
           );
         });
-        ctx.drawImage(cursorImage, 8, 8);
+        ctx.drawImage(cursorImage, boxX * 8 + 8, boxY * 8 + 8);
       }
       setDrawn(true);
     }
@@ -130,9 +153,10 @@ export const MenuPreview: FC<MenuPreviewProps> = ({ items, layout }) => {
     <canvas
       ref={ref}
       width={WSC_SCREEN_WIDTH_PX}
-      height={48}
+      height={WSC_SCREEN_HEIGHT_PX}
       style={{
-        width: layout === "dialogue" ? WSC_SCREEN_WIDTH_PX * 1.5 : 120,
+        width: WSC_SCREEN_WIDTH_PX * 1.5,
+        height: WSC_SCREEN_HEIGHT_PX * 1.5,
         imageRendering: "pixelated",
         boxShadow: "5px 5px 10px 0px rgba(0,0,0,0.5)",
         borderRadius: 4,

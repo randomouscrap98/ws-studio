@@ -1,19 +1,19 @@
 {
   "name": "vertical-topdown",
-  "description": "C35 vertical 144x224 mode: Sample Town topdown walk from (50,50), world-space fields only. The GB route's d-pad is sent to the WSC Y pad.",
+  "description": "C35 vertical 144x224 mode on the row-41 Sample Town topdown route (inputs/topdown.txt), world-space fields only. The GB d-pad is sent to the WSC vertical Y pad. Pet Owner's activation-dependent fields are excluded; everything else is compared every tick.",
   "orientation": "vertical",
   "ticks": 320,
   "frames": 8000,
   "marker_timeout": 1500,
-  "input": "inputs/vertical-topdown.txt",
+  "input": "inputs/topdown.txt",
   "wscInput": "inputs/vertical-topdown-wsc.txt",
   "gb": {
     "startSceneId": "4e26a44e-ca20-448d-b47a-9982231bf69f",
-    "startX": 50,
-    "startY": 50
+    "startX": 14,
+    "startY": 41
   },
   "wsc": {
-    "bootId": 1,
+    "bootId": 2,
     "readySymbol": "wsc_test_marker"
   },
   "compare": {
@@ -43,6 +43,19 @@
       {
         "category": "off_screen_actor_activation",
         "why": "the two viewports overlap but are not identical, so activation is required to match only inside the overlap"
+      },
+      {
+        "category": "actor_fields",
+        "actor": 9,
+        "name": "Pet Owner",
+        "fields": [
+          "x",
+          "y",
+          "dir",
+          "frame",
+          "animation"
+        ],
+        "why": "Pet Owner's update script starts when the actor activates; the 144x224 viewport activates it at a different tick, so its walking position, facing, animation frame and animation id are phase-shifted. move_speed stays compared."
       }
     ]
   },

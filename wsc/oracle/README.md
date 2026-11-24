@@ -101,7 +101,19 @@ rectangle with the 144x224 clamp, and it requires activation to match only
 in the intersection of the GB 160x144 and WSC 144x224 viewports. `wscInput`
 names a separate input file whose d-pad presses use the vertical Y pad
 (logical up/right/down/left = Y2/Y3/Y4/Y1), while the GB side uses `input`.
-`vertical-topdown.json` walks the open bottom-right area of Sample Town;
+`vertical-topdown.json` uses the row-41 Sample Town topdown route
+(`inputs/topdown.txt`). The 144x224 viewport activates its walking Pet Owner
+NPC at a different tick from GB, so that one actor opts out of only the
+activation-dependent fields in an explicit entry:
+
+```json
+{"category": "actor_fields", "actor": 9, "name": "Pet Owner",
+ "fields": ["x", "y", "dir", "frame", "animation"],
+ "why": "its update script starts at activation ..."}
+```
+
+Every other actor field, the player, camera clamp and scripts are still
+compared on every tick; `move_speed` for Pet Owner is compared too.
 `vertical-platform.json` keeps the full 800-tick Deeper Underground route.
 
 `ui-layout` is the runtime UI layout comparison. Its variant appends a three-line
@@ -130,7 +142,9 @@ logical 144x224 size. The camera/scroll come from the RAM dump and every
 actor's position/frame/active flag is read from RAM too.
 `wsc/tools/vertical_switch.py` boots boot id 20 (the town scene with the C35
 script), checks a frame in each phase and compares the world state at tick
-150 with boot id 21, a no-switch control scene with the same tick sequence.
+150 with boot id 21, a no-switch control scene with the same tick sequence. It
+repeats the run at 160 px and reads `hal_screen_w_px` in every phase to check
+that horizontal -> vertical -> horizontal returns to 160 px, not 224 px.
 
 The comparison front end is `wsc/tools/gbdiff.py`. Each `*.json` here selects
 the start scene, tick count, input script and the explicit intended

@@ -54,6 +54,7 @@ RAM_WALK_FREE	:= $(BUILDDIR)/ram_walk_free.json
 RAM_WALK_WALL	:= $(BUILDDIR)/ram_walk_wall.json
 IRAM_CHECK	:= $(WSC_DIR)/tools/iram_check.py
 IRAM_STAMP	:= $(BUILDDIR)/iram_check.stamp
+AAD_STAMP	:= $(BUILDDIR)/aad_check.stamp
 
 INCLUDEFLAGS	:= -I$(GEN_DIR)/include -I$(C18_DATA_DIR) \
 		   -I$(S2C_DIR) -I$(EXPORT_DIR)/include \
@@ -117,7 +118,7 @@ COMMON_OBJS	:= $(ENGINE_OBJS) $(STATE_PLATFORM_OBJ) $(DATA_OBJS) $(STATES_OBJ) $
 all: $(D2C_STAMP)
 	@$(MAKE) --no-print-directory -C $(CURDIR) all-rom
 
-all-rom: $(ROM) $(ELF) $(IRAM_STAMP) $(RAM_LOGO) $(RAM_TOWN) \
+all-rom: $(ROM) $(ELF) $(IRAM_STAMP) $(AAD_STAMP) $(RAM_LOGO) $(RAM_TOWN) \
 	 $(RAM_WALK_FREE) $(RAM_WALK_WALL)
 
 # The walking tests start in the open area around tile (14, 41).
@@ -193,6 +194,13 @@ $(IRAM_STAMP): $(ELF) $(IRAM_CHECK)
 	$(PYTHON) $(IRAM_CHECK) --elf $(ELF)
 	@touch $@
 
+# gcc-ia16 may emit AAD/AAM with a non-10 immediate, which the V30MZ
+# mis-executes.  The check also knows about jump tables placed in code.
+$(AAD_STAMP): $(ELF) $(AAD_CHECK)
+	@echo "  CHECK   $(ELF) (AAD/AAM)"
+	$(PYTHON) $(AAD_CHECK) $(ELF)
+	@touch $@
+
 $(STAGE): $(COMMON_OBJS) $(BOOTSTRAP_OBJ)
 	@echo "  LD      $@"
 	$(CC) -r -o $@ $^ $(WF_CRT0) $(LDFLAGS)
@@ -238,7 +246,7 @@ clean:
 usage: $(D2C_STAMP)
 	@$(MAKE) --no-print-directory -C $(CURDIR) usage-rom
 
-usage-rom: $(ELF) $(IRAM_STAMP)
+usage-rom: $(ELF) $(IRAM_STAMP) $(AAD_STAMP)
 	$(ROMUSAGE) $< -g
 
 -include $(wildcard $(OBJDIR)/*.d $(OBJDIR)/engine/*.d $(OBJDIR)/data/*.d)

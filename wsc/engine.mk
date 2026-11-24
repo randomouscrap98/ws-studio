@@ -59,6 +59,8 @@ WSC_ENGINE_SOURCES := \
 	$(GBVM_WSC)/ui_wsc.c \
 	$(WSC_DIR)src/platform_common.c
 
+AAD_CHECK := $(WSC_DIR)tools/aad_check.py
+
 WSC_COMMON_INCLUDES := -I$(WSC_INCLUDE) -I$(WSC_DIR)host/include \
 		       -I$(GBVM_INCLUDE)
 
