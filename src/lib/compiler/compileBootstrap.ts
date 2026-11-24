@@ -24,6 +24,7 @@ interface InitialState {
   engineFields: EngineFieldSchema[];
   engineFieldValues: EngineFieldValue[];
   usedSceneTypeIds: string[];
+  screenMode?: "full" | "gb";
 }
 
 const roundValue = (
@@ -47,6 +48,7 @@ export const compileScriptEngineInit = ({
   engineFields,
   engineFieldValues,
   usedSceneTypeIds,
+  screenMode,
 }: InitialState) => {
   const usedEngineFields = engineFields.filter(
     (engineField: EngineFieldSchema) =>
@@ -124,7 +126,9 @@ ${avatarFonts
       `        IMPORT_FAR_PTR_DATA _${avatarFontSymbol(avatarFontIndex)}`,
   )
   .join("\n")}
-
+${screenMode === "gb" ? `_wsc_screen_width::
+        .db 160
+` : ""}
 ; define engine init VM routine which will be packed into some bank
 .area _CODE_255
 

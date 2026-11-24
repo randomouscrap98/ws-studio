@@ -17,6 +17,8 @@ import { assetURL } from "shared/lib/helpers/assets";
 import { calculateTextBoxHeight } from "shared/lib/helpers/dialogue";
 import { FontData } from "shared/lib/helpers/fonts";
 import {
+  WSC_GB_SCREEN_WIDTH,
+  WSC_GB_SCREEN_WIDTH_PX,
   WSC_SCREEN_WIDTH,
   WSC_SCREEN_WIDTH_PX,
   WSC_SCREEN_HEIGHT,
@@ -52,6 +54,9 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
   position = "bottom",
 }) => {
   const uiVersion = useAppSelector((state) => state.editor.uiVersion);
+  const gbMode = useAppSelector(
+    (state) => state.project.present.settings.screenMode === "gb",
+  );
   const avatarAsset = useAppSelector((state) =>
     avatarId ? avatarSelectors.selectById(state, avatarId) : undefined,
   );
@@ -162,7 +167,10 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
       // eslint-disable-next-line no-self-assign
       canvas.width = canvas.width;
       if (ctx) {
-        const tileWidth = WSC_SCREEN_WIDTH;
+        const screenWidthPx = gbMode
+          ? WSC_GB_SCREEN_WIDTH_PX
+          : WSC_SCREEN_WIDTH_PX;
+        const tileWidth = gbMode ? WSC_GB_SCREEN_WIDTH : WSC_SCREEN_WIDTH;
         const frameInset = showFrame ? 1 : 0;
         const avatarInset = avatarId ? 2 : 0;
         const wrapWidth =
@@ -184,7 +192,7 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
         });
         const boxY = position === "top" ? 0 : WSC_SCREEN_HEIGHT - tileHeight;
 
-        canvas.width = WSC_SCREEN_WIDTH_PX;
+        canvas.width = screenWidthPx;
         canvas.height = WSC_SCREEN_HEIGHT_PX;
 
         if (showFrame || showFill) {
@@ -231,6 +239,7 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
     textHeight,
     showFill,
     position,
+    gbMode,
   ]);
 
   // Keep track of component's mounted state to allow detecting if component still mounted when
@@ -245,10 +254,10 @@ export const DialoguePreview: FC<DialoguePreviewProps> = ({
   return (
     <canvas
       ref={ref}
-      width={WSC_SCREEN_WIDTH_PX}
+      width={gbMode ? WSC_GB_SCREEN_WIDTH_PX : WSC_SCREEN_WIDTH_PX}
       height={WSC_SCREEN_HEIGHT_PX}
       style={{
-        width: WSC_SCREEN_WIDTH_PX * scale,
+        width: (gbMode ? WSC_GB_SCREEN_WIDTH_PX : WSC_SCREEN_WIDTH_PX) * scale,
         height: WSC_SCREEN_HEIGHT_PX * scale,
         imageRendering: "pixelated",
         opacity: drawn ? 1 : 0,

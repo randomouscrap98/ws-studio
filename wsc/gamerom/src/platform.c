@@ -14,11 +14,11 @@
 #include "test_scenes.h"
 
 /* wsrun patches these bytes after the magic in the ROM image before boot:
- * byte 7 is the boot id, byte 8 the logical screen width in pixels (0 or
- * 224 keep the default full-width display), byte 9 the orientation (0
- * horizontal, 1 vertical portrait). */
+ * byte 7 is the boot id, byte 8 the logical screen width in pixels (0 keeps
+ * the width selected by the exported bootstrap; 224 forces full width), byte
+ * 9 the orientation (0 horizontal, 1 vertical portrait). */
 const volatile __far uint8_t wsc_boot_slot[10] = {
-    'W', 'S', 'C', 'B', 'O', 'O', 'T', 0, 224, 0
+    'W', 'S', 'C', 'B', 'O', 'O', 'T', 0, 0, 0
 };
 
 struct boot_entry {
@@ -67,7 +67,7 @@ void wsc_boot_select(far_ptr_t *scene, INT16 *x, INT16 *y) {
      * selected logical size and orientation. */
     if (wsc_boot_slot[9])
         hal_screen_set_vertical();
-    else
+    else if (wsc_boot_slot[8])
         hal_screen_set_width(wsc_boot_slot[8]);
 
     if (id >= BOOT_SCENE_COUNT) id = 0;

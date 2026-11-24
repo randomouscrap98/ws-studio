@@ -173,7 +173,8 @@ until the variant digest changes, while `make` still relinks when engine
 sources change.
 
 Screen width is selected with the gamerom's `WSCBOOT` slot: byte 7 is the
-boot id and byte 8 the logical width in pixels (default 224). The engine calls
+boot id and byte 8 the logical width in pixels (0 keeps the exported
+bootstrap's width, 224 forces full width). The engine calls
 `hal_screen_set_width()` from `wsc_boot_select()`, before the first scene, so
 `hal_screen_w*`, the scroll padding/refresh sizes, camera and actor activation
 all see the selected width. The WSC display itself stays 224 px wide; a

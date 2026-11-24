@@ -4,6 +4,12 @@ export const WSC_FRAMES_PER_SECOND = 75.47;
 /** Game Boy timing, used by GB-compatible exports and the oracle tests. */
 export const DEFAULT_FRAMES_PER_SECOND = 60;
 
+/** Default tick rate for a WSC project in the given screen mode. */
+export const framesPerSecondForScreenMode = (
+  screenMode: "full" | "gb" | undefined,
+): number =>
+  screenMode === "gb" ? DEFAULT_FRAMES_PER_SECOND : WSC_FRAMES_PER_SECOND;
+
 /**
  * Integer ratio for expression evaluation (the GBVM RPN stack is 16-bit).
  * Integer frame rates stay exact; fractional rates are doubled so 75.47

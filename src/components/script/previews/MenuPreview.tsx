@@ -7,6 +7,8 @@ import { loadFont, drawFrame, drawText } from "./TextPreviewHelper";
 import { assetURL } from "shared/lib/helpers/assets";
 import { FontData } from "shared/lib/helpers/fonts";
 import {
+  WSC_GB_SCREEN_WIDTH,
+  WSC_GB_SCREEN_WIDTH_PX,
   WSC_SCREEN_WIDTH,
   WSC_SCREEN_WIDTH_PX,
   WSC_SCREEN_HEIGHT,
@@ -20,6 +22,9 @@ interface MenuPreviewProps {
 
 export const MenuPreview: FC<MenuPreviewProps> = ({ items, layout }) => {
   const uiVersion = useAppSelector((state) => state.editor.uiVersion);
+  const gbMode = useAppSelector(
+    (state) => state.project.present.settings.screenMode === "gb",
+  );
   const fonts = useAppSelector((state) => fontSelectors.selectAll(state));
   const fontsLookup = useAppSelector((state) =>
     fontSelectors.selectEntities(state),
@@ -96,9 +101,13 @@ export const MenuPreview: FC<MenuPreviewProps> = ({ items, layout }) => {
       canvas.width = canvas.width;
       if (ctx) {
         const isDialogue = layout === "dialogue";
+        const screenWidthPx = gbMode
+          ? WSC_GB_SCREEN_WIDTH_PX
+          : WSC_SCREEN_WIDTH_PX;
+        const screenWidth = gbMode ? WSC_GB_SCREEN_WIDTH : WSC_SCREEN_WIDTH;
         // The engine puts a right-half menu at hal_screen_w / 2 and gives a
         // choice the full width.  Both are framed boxes at the bottom edge.
-        const tileWidth = isDialogue ? WSC_SCREEN_WIDTH : WSC_SCREEN_WIDTH / 2;
+        const tileWidth = isDialogue ? screenWidth : screenWidth / 2;
         const boxX = isDialogue ? 0 : tileWidth;
         const rowCount = isDialogue
           ? Math.min(items.length, 4)
@@ -109,7 +118,7 @@ export const MenuPreview: FC<MenuPreviewProps> = ({ items, layout }) => {
         const frameInset = 1;
         const wrapWidth = (tileWidth - frameInset - textX) * 8;
 
-        canvas.width = WSC_SCREEN_WIDTH_PX;
+        canvas.width = screenWidthPx;
         canvas.height = WSC_SCREEN_HEIGHT_PX;
         ctx.save();
         ctx.translate(boxX * 8, boxY * 8);
@@ -147,15 +156,16 @@ export const MenuPreview: FC<MenuPreviewProps> = ({ items, layout }) => {
     layout,
     items,
     cursorImage,
+    gbMode,
   ]);
 
   return (
     <canvas
       ref={ref}
-      width={WSC_SCREEN_WIDTH_PX}
+      width={gbMode ? WSC_GB_SCREEN_WIDTH_PX : WSC_SCREEN_WIDTH_PX}
       height={WSC_SCREEN_HEIGHT_PX}
       style={{
-        width: WSC_SCREEN_WIDTH_PX * 1.5,
+        width: (gbMode ? WSC_GB_SCREEN_WIDTH_PX : WSC_SCREEN_WIDTH_PX) * 1.5,
         height: WSC_SCREEN_HEIGHT_PX * 1.5,
         imageRendering: "pixelated",
         boxShadow: "5px 5px 10px 0px rgba(0,0,0,0.5)",

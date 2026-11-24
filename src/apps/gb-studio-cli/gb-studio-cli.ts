@@ -14,7 +14,7 @@ import { exportWebBuild } from "lib/compiler/webBuild";
 import { collectBuildUsage } from "lib/compiler/buildUsage";
 import formatBuildUsageReport from "shared/lib/compiler/formatBuildUsageReport";
 import { assertWscPrerequisites, buildWsc } from "./buildWsc";
-import { WSC_FRAMES_PER_SECOND } from "shared/lib/compiler/frames";
+import { framesPerSecondForScreenMode } from "shared/lib/compiler/frames";
 
 declare const VERSION: string;
 
@@ -25,6 +25,7 @@ type CLIOptions = {
   usage?: boolean;
   verbose?: boolean;
   fps?: number;
+  screenMode?: string;
 };
 
 const buildTypeForCommand = (command: Command): BuildType => {
@@ -62,8 +63,27 @@ const main = async (
   const tmpBuildDir = Path.join(tmpPath, "_gbsbuild");
   const outputRoot = tmpBuildDir;
 
-  const { onlyData, usage, verbose, fps = WSC_FRAMES_PER_SECOND } =
-    program.opts<CLIOptions>();
+  const {
+    onlyData,
+    usage,
+    verbose,
+    fps: fpsOption,
+    screenMode: screenModeOption,
+  } = program.opts<CLIOptions>();
+
+  if (
+    screenModeOption !== undefined &&
+    screenModeOption !== "full" &&
+    screenModeOption !== "gb"
+  ) {
+    throw new Error(`invalid screen mode: ${screenModeOption}`);
+  }
+  // --screen-mode overrides the project setting for this build.
+  const screenMode = screenModeOption ?? project.settings.screenMode;
+  project.settings.screenMode = screenMode;
+
+  // --fps always wins; otherwise the screen mode sets the default.
+  const fps = fpsOption ?? framesPerSecondForScreenMode(screenMode);
 
   if (!Number.isFinite(fps) || fps <= 0) {
     throw new Error(`invalid frames per second: ${fps}`);
@@ -214,8 +234,14 @@ program.option("-u, --usage", "Print ROM usage report");
 program.option("-v, --verbose", "Verbose output");
 program.option(
   "--fps <framesPerSecond>",
-  "Frames per second used to convert event seconds to frames (default 75.47)",
+  "Frames per second used to convert event seconds to frames " +
+    "(default 75.47, or 60 for GB-compatible screen mode)",
   Number,
+);
+program.option(
+  "--screen-mode <mode>",
+  "Override the project screen mode for this build: full (224 px) or " +
+    "gb (160 px, 60 fps)",
 );
 
 program.parse(process.argv);

@@ -5,6 +5,14 @@ the portable engine and the WSC HAL through `../engine.mk`, but no test
 scenes, test scripts or boot table: the generated bootstrap's project start
 scene and position are used unchanged.
 
+A project's **Screen Mode** setting (`full`, 224 px, or `gb`, 160 px centred
+with 60 fps event timing) is exported into the generated bootstrap; the ROM
+therefore boots at the selected width without any run-time patch. The
+generated `bootstrap_init()` calls `hal_screen_set_width()` before the first
+scene. `--fps` on the CLI still overrides the screen-mode default, and
+`make:wsc --screen-mode gb|full` overrides the project setting for one
+build.
+
 The usual entry point is the CLI command, which exports the project first:
 
 ```sh

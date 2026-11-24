@@ -20,6 +20,16 @@ uint8_t hal_scroll_refresh_h;
 
 static uint8_t hal_vertical;
 
+/* GB-compatible mode: a 160x144 logical screen centred in the 224 px display.
+ * Screen 2 draws the border outside that rectangle; the sprite window clips
+ * sprites to it.  Both are hardware features, so the border costs no CPU work
+ * once the map and control registers are set up. */
+static uint8_t hal_gb_border;
+
+#define HAL_GB_INNER_LEFT  4
+#define HAL_GB_INNER_RIGHT 24
+#define HAL_GB_BORDER_WIDTH_PX 160
+
 uint8_t hal_orientation(void) {
     return hal_vertical ? HAL_ORIENTATION_VERTICAL
                         : HAL_ORIENTATION_HORIZONTAL;
@@ -72,6 +82,125 @@ int16_t hal_screen_origin_x(void) {
     return (int16_t)((WS_DISPLAY_WIDTH_PIXELS - hal_screen_w_px) >> 1);
 }
 
+static void hal_gb_border_map_init(void) {
+    volatile uint8_t *tile =
+        (volatile uint8_t *)WS_TILE_4BPP_MEM(WSC_TILE_CLEAR);
+    uint16_t row, col, i;
+
+    /* Colour index 0 is transparent in WSC colour mode. */
+    for (i = 0; i < 32; i++)
+        tile[i] = 0;
+
+    for (row = 0; row < WS_SCREEN_HEIGHT_TILES; row++) {
+        for (col = 0; col < WS_SCREEN_WIDTH_TILES; col++) {
+            uint16_t cell = (col < HAL_GB_INNER_LEFT ||
+                             col >= HAL_GB_INNER_RIGHT)
+                ? WS_SCREEN_ATTR_TILE_EX(WSC_TILE_BLANK)
+                : WS_SCREEN_ATTR_TILE_EX(WSC_TILE_CLEAR);
+
+            hal_win_screen.cell[row * WS_SCREEN_WIDTH_TILES + col] = cell;
+        }
+    }
+
+    /* Screen 2 covers the whole physical display, so its window is not the
+     * overlay rectangle.  The overlay cells are written into this map at the
+     * logical position instead (see hal_gb_overlay_flush). */
+    ws_display_set_screen2_window(0, 0, WS_DISPLAY_WIDTH_PIXELS,
+                                  WS_DISPLAY_HEIGHT_PIXELS);
+    ws_display_scroll_screen2_to(0, 0);
+
+    /* Sprites default to "inside the window"; anything outside the logical
+     * 160 px is clipped by the hardware. */
+    ws_display_set_sprite_window(
+        (uint8_t)((WS_DISPLAY_WIDTH_PIXELS - HAL_GB_BORDER_WIDTH_PX) >> 1),
+        0, HAL_GB_BORDER_WIDTH_PX, WS_DISPLAY_HEIGHT_PIXELS);
+}
+
+/* Clear the overlay part of screen 2, leaving the border columns intact. */
+static void hal_gb_clear_overlay(void) {
+    uint16_t row, col;
+
+    for (row = 0; row < WS_SCREEN_HEIGHT_TILES; row++) {
+        for (col = HAL_GB_INNER_LEFT; col < HAL_GB_INNER_RIGHT; col++) {
+            hal_win_screen.cell[row * WS_SCREEN_WIDTH_TILES + col] =
+                WS_SCREEN_ATTR_TILE_EX(WSC_TILE_CLEAR);
+        }
+    }
+}
+
+static uint16_t hal_win_cell(uint16_t i) {
+    uint8_t attr = hal_win_attrs[i];
+    uint16_t cell = WS_SCREEN_ATTR_TILE_EX(hal_win_tiles[i]);
+
+    if (attr & HAL_WIN_BANK1)
+        cell |= WS_SCREEN_ATTR_BANK(1);
+
+    if (attr & HAL_WIN_UI_ATTR) {
+        cell |= WS_SCREEN_ATTR_PALETTE(hal_win_palette);
+    } else {
+        cell |= WS_SCREEN_ATTR_PALETTE(attr & 0x07);
+        if (attr & 0x20)
+            cell |= WS_SCREEN_ATTR_FLIP_H;
+        if (attr & 0x40)
+            cell |= WS_SCREEN_ATTR_FLIP_V;
+    }
+    return cell;
+}
+
+/* Write the UI shadow map into the fixed screen-2 map.  Overlay positions are
+ * tile aligned (the engine shifts by <<3), so the vertical sub-tile offset is
+ * the screen-2 scroll; horizontal placement is a map column offset. */
+static void hal_gb_overlay_flush(void) {
+    uint16_t sx, sy, base_col;
+
+    hal_gb_clear_overlay();
+    if (!hal_win_visible)
+        return;
+
+    base_col = (uint16_t)HAL_GB_INNER_LEFT + ((uint16_t)hal_win_x >> 3);
+    for (sy = 0; sy < WS_SCREEN_HEIGHT_TILES; sy++) {
+        uint16_t row_base = (uint16_t)(sy * WS_SCREEN_WIDTH_TILES);
+
+        if ((uint16_t)hal_win_y + (sy << 3) >= hal_screen_h_px)
+            break;
+        for (sx = 0; sx < WS_SCREEN_WIDTH_TILES; sx++) {
+            uint16_t col = (uint16_t)(base_col + sx);
+            uint16_t i = (uint16_t)(row_base + sx);
+
+            if ((uint16_t)hal_win_x + (sx << 3) >= hal_screen_w_px)
+                break;
+            if (col >= HAL_GB_INNER_RIGHT)
+                break;
+            hal_win_screen.cell[(sy * WS_SCREEN_WIDTH_TILES) + col] =
+                hal_win_cell(i);
+        }
+    }
+}
+
+/* Rebuild the display control byte from the current border/overlay state. */
+static uint8_t hal_build_display_control(void) {
+    uint8_t control = WS_DISPLAY_CTRL_SCR1_ENABLE |
+                      WS_DISPLAY_CTRL_SPR_ENABLE;
+
+    if (hal_gb_border) {
+        control |= WS_DISPLAY_CTRL_SCR2_ENABLE |
+                   WS_DISPLAY_CTRL_SCR2_WIN_INSIDE |
+                   WS_DISPLAY_CTRL_SPR_WIN_ENABLE;
+    } else if (hal_win_visible) {
+        control |= WS_DISPLAY_CTRL_SCR2_ENABLE |
+                   WS_DISPLAY_CTRL_SCR2_WIN_INSIDE;
+    }
+    return control;
+}
+
+/* Apply the control byte only if the display is already on.  The mode setters
+ * run from hal_display_init() before display_on, where control must stay 0. */
+static void hal_update_display_control(void) {
+    if (ws_display_get_control() &
+        (WS_DISPLAY_CTRL_SCR1_ENABLE | WS_DISPLAY_CTRL_SPR_ENABLE))
+        ws_display_set_control(hal_build_display_control());
+}
+
 void hal_screen_set_width(uint16_t width_px) {
     if (width_px != WS_DISPLAY_WIDTH_PIXELS && width_px != 160)
         return;
@@ -98,6 +227,11 @@ void hal_screen_set_width(uint16_t width_px) {
         hal_scroll_refresh_w = (uint8_t)(hal_screen_w + 1);
         hal_scroll_refresh_h = (uint8_t)(hal_screen_h + 1);
     }
+
+    hal_gb_border = (width_px == HAL_GB_BORDER_WIDTH_PX);
+    if (hal_gb_border)
+        hal_gb_border_map_init();
+    hal_update_display_control();
 }
 
 /* Portrait logical screen: 144x224.  The engine keeps using logical pixels
@@ -105,6 +239,7 @@ void hal_screen_set_width(uint16_t width_px) {
  * hardware.  No scroll padding is needed because the hardware map wraps in
  * both directions. */
 void hal_screen_set_vertical(void) {
+    hal_gb_border = 0;
     hal_vertical = HAL_ORIENTATION_VERTICAL;
     hal_screen_w_px = WS_DISPLAY_HEIGHT_PIXELS; /* 144 */
     hal_screen_h_px = WS_DISPLAY_WIDTH_PIXELS;  /* 224 */
@@ -116,6 +251,7 @@ void hal_screen_set_vertical(void) {
     hal_scroll_pad_bottom = 0;
     hal_scroll_refresh_w = (uint8_t)(hal_screen_w + 1);
     hal_scroll_refresh_h = (uint8_t)(hal_screen_h + 1);
+    hal_update_display_control();
 }
 
 void hal_display_init(void) {
@@ -148,13 +284,7 @@ void hal_display_init(void) {
 }
 
 void hal_display_on(void) {
-    uint8_t control = WS_DISPLAY_CTRL_SCR1_ENABLE |
-                      WS_DISPLAY_CTRL_SPR_ENABLE;
-
-    if (hal_win_visible)
-        control |= WS_DISPLAY_CTRL_SCR2_ENABLE |
-                   WS_DISPLAY_CTRL_SCR2_WIN_INSIDE;
-    ws_display_set_control(control);
+    ws_display_set_control(hal_build_display_control());
 }
 
 void hal_display_off(void) {
@@ -162,8 +292,19 @@ void hal_display_off(void) {
 }
 
 void hal_window_hide(void) {
-    uint8_t control = ws_display_get_control();
+    uint8_t control;
 
+    if (hal_gb_border) {
+        /* Screen 2 stays enabled: it is the border. */
+        if (hal_win_visible) {
+            hal_win_visible = 0;
+            hal_gb_clear_overlay();
+            ws_display_scroll_screen2_to(0, 0);
+        }
+        return;
+    }
+
+    control = ws_display_get_control();
     control &= (uint8_t)~(WS_DISPLAY_CTRL_SCR2_ENABLE |
                           WS_DISPLAY_CTRL_SCR2_WIN_MASK);
     ws_display_set_control(control);
@@ -173,6 +314,22 @@ void hal_window_hide(void) {
 void hal_window_set(int16_t x, int16_t y) {
     uint8_t control;
     int16_t origin_x = hal_screen_origin_x();
+
+    if (hal_gb_border) {
+        if (x < 0 || y < 0 || x >= hal_screen_w_px ||
+            y >= hal_screen_h_px) {
+            hal_window_hide();
+            return;
+        }
+        hal_win_x = (uint8_t)x;
+        hal_win_y = (uint8_t)y;
+        hal_win_visible = 1;
+        /* Only the vertical sub-tile offset scrolls; horizontal overlay
+         * positions are whole tiles, so the border stays put. */
+        ws_display_scroll_screen2_to(0, (uint8_t)(-y));
+        hal_gb_overlay_flush();
+        return;
+    }
 
     if (x < 0 || y < 0 || x >= hal_screen_w_px || y >= hal_screen_h_px) {
         hal_window_hide();
@@ -231,11 +388,18 @@ void hal_window_set_palette(uint8_t palette) {
 void hal_window_reset(void) {
     memset(hal_win_tiles, 0, sizeof(hal_win_tiles));
     memset(hal_win_attrs, HAL_WIN_UI_ATTR, sizeof(hal_win_attrs));
+    if (hal_gb_border)
+        hal_gb_clear_overlay();
 }
 
 void hal_window_flush(void) {
     uint16_t i;
     uint8_t row_ofs, win_row;
+
+    if (hal_gb_border) {
+        hal_gb_overlay_flush();
+        return;
+    }
 
     if (!hal_vertical) {
         for (i = 0; i < WS_SCREEN_WIDTH_TILES * WS_SCREEN_HEIGHT_TILES;

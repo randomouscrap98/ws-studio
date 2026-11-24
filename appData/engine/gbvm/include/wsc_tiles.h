@@ -19,5 +19,8 @@
 #define WSC_TILE_BG_BANK1_BASE 512
 #define WSC_TILE_BG_BANK1_SIZE 256
 #define WSC_TILE_BLANK 1023
+/* All-zero tile: colour index 0 is transparent in WSC colour mode.  Used by
+ * the GB-compatible border to leave the logical screen showing screen 1. */
+#define WSC_TILE_CLEAR 1022
 
 #endif

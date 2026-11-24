@@ -401,7 +401,13 @@ def main(argv=None):
                         help="WSC system-RAM dump used for live actor transforms")
     parser.add_argument("--wsc-elf",
                         help="WSC ELF that defines the actor layout")
+    parser.add_argument("--screen-width", type=int, default=224,
+                        help="logical screen width in pixels (default 224)")
     args = parser.parse_args(argv)
+    if args.screen_width not in (160, 224):
+        print("walk_oracle: --screen-width must be 160 or 224",
+              file=sys.stderr)
+        return 2
 
     try:
         export = boot.ExportData(args.export)
@@ -432,7 +438,7 @@ def main(argv=None):
         # expected camera/player RAM values.
         _scene, _background, actor_info, scenario, expected = boot.build_scene(
             export, args.project_dir, args.scene, final_x, final_y, final_dir,
-            args.frames, final=final
+            args.frames, final=final, screen_w=args.screen_width
         )
 
         if args.out:

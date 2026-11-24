@@ -70,12 +70,15 @@ export const SCREEN_WIDTH = 20;
 export const SCREEN_HEIGHT = 18;
 export const WSC_SCREEN_WIDTH = 28;
 export const WSC_SCREEN_HEIGHT = 18;
+// GB-compatible WSC project mode: a 160 px logical screen centred in 224.
+export const WSC_GB_SCREEN_WIDTH = 20;
 export const TILE_SIZE = 8;
 
 export const SCREEN_WIDTH_PX = SCREEN_WIDTH * TILE_SIZE;
 export const SCREEN_HEIGHT_PX = SCREEN_HEIGHT * TILE_SIZE;
 export const WSC_SCREEN_WIDTH_PX = WSC_SCREEN_WIDTH * TILE_SIZE;
 export const WSC_SCREEN_HEIGHT_PX = WSC_SCREEN_HEIGHT * TILE_SIZE;
+export const WSC_GB_SCREEN_WIDTH_PX = WSC_GB_SCREEN_WIDTH * TILE_SIZE;
 
 export const SCENE_MAX_SIZE_PX = 2040;
 
@@ -349,6 +352,7 @@ export const defaultProjectSettings: Settings = {
   scriptEventDefaultPresets: {},
   runSceneSelectionOnly: false,
   spriteMode: "8x16",
+  screenMode: "full",
   openBuildFolderOnExport: true,
   romFilename: "",
   defaultSceneTypeId: "TOPDOWN",

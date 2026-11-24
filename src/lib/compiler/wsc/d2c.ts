@@ -433,6 +433,7 @@ export type EngineInit = {
   start_scene?: string | null;
   start_player_move_speed?: number;
   start_player_anim_tick?: number;
+  wsc_screen_width?: number;
   ui_fonts?: string[];
   globals: EngineGlobals[];
 };
@@ -453,7 +454,7 @@ export function parseEngineInit(
   let i = 0;
   while (i < lines.length) {
     const match =
-      /^_(start_scene_x|start_scene_y|start_scene_dir|start_scene|start_player_move_speed|start_player_anim_tick|ui_fonts)::\s*(.*)$/.exec(
+      /^_(start_scene_x|start_scene_y|start_scene_dir|start_scene|start_player_move_speed|start_player_anim_tick|wsc_screen_width|ui_fonts)::\s*(.*)$/.exec(
         lines[i],
       );
     if (!match) {
@@ -493,6 +494,9 @@ export function parseEngineInit(
       const parsed = value ? parsePyInt(value[1]) : 0;
       if (name === "start_scene_x") data.start_scene_x = parsed;
       else if (name === "start_scene_y") data.start_scene_y = parsed;
+      else if (name === "wsc_screen_width") {
+        data["wsc_screen_width"] = parsed;
+      }
       else if (name === "start_player_move_speed") {
         data.start_player_move_speed = parsed;
       } else if (name === "start_player_anim_tick") {
@@ -585,6 +589,9 @@ export function writeBootstrap(
     '#include "gbs_types.h"',
     '#include "data/data_bootstrap.h"',
   ];
+  if (initData.wsc_screen_width !== undefined) {
+    lines.push('#include "hal.h"');
+  }
   for (const font of initData.ui_fonts || []) {
     lines.push(`#include "data/${font}.h"`);
   }
@@ -642,9 +649,22 @@ export function writeBootstrap(
     const ctype = global.size === 16 ? "WORD" : "UBYTE";
     lines.push(`__attribute__((weak)) ${ctype} ${global.name};`);
   }
-  lines.push("", "void bootstrap_init(void) {");
+  lines.push(
+    "",
+    ...(initData.wsc_screen_width !== undefined
+      ? [
+          `#define BOOT_SCREEN_WIDTH ${initData.wsc_screen_width}`,
+          "",
+          "/* WSC project screen mode; the platform may override it at run time. */",
+        ]
+      : []),
+    "void bootstrap_init(void) {",
+  );
   for (const global of initData.globals || []) {
     lines.push(`    ${global.name} = ${global.value};`);
+  }
+  if (initData.wsc_screen_width !== undefined) {
+    lines.push("    hal_screen_set_width(BOOT_SCREEN_WIDTH);");
   }
   lines.push(
     "    wsc_boot_select(&start_scene, &start_scene_x, &start_scene_y);",

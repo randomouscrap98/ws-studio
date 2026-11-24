@@ -3,7 +3,7 @@ import uniq from "lodash/uniq";
 import SparkMD5 from "spark-md5";
 import {
   DEFAULT_FRAMES_PER_SECOND,
-  WSC_FRAMES_PER_SECOND,
+  framesPerSecondForScreenMode,
 } from "shared/lib/compiler/frames";
 import { eventHasArg } from "lib/helpers/eventSystem";
 import compileImages from "./compileImages";
@@ -115,7 +115,12 @@ import { readFileToTilesData } from "lib/tiles/readFileToTiles";
 import l10n from "shared/lib/lang/l10n";
 import type { Reference } from "components/forms/ReferencesSelect";
 import type { SettingsState } from "store/features/settings/settingsState";
-import { ensureNumber, ensureString, ensureTypeGenerator } from "shared/types";
+import {
+  ensureNumber,
+  ensureString,
+  ensureTypeGenerator,
+  omit,
+} from "shared/types";
 import { walkSceneScripts, walkScenesScripts } from "shared/lib/scripts/walk";
 import { ScriptEventHandlers } from "lib/scriptEventsHandlers/handlerTypes";
 import { EntityType } from "shared/lib/scripts/context";
@@ -1412,9 +1417,7 @@ const compile = async (
     progress = (_msg: string) => {},
     warnings = (_msg: string) => {},
     wsc = false,
-    framesPerSecond = wsc
-      ? WSC_FRAMES_PER_SECOND
-      : DEFAULT_FRAMES_PER_SECOND,
+    framesPerSecond,
   }: {
     projectRoot: string;
     scriptEventHandlers: ScriptEventHandlers;
@@ -1433,6 +1436,12 @@ const compile = async (
   scriptMap: Record<string, CompiledScriptSource[]>;
   usedSceneTypeIds: string[];
 }> => {
+  framesPerSecond =
+    framesPerSecond ??
+    (wsc
+      ? framesPerSecondForScreenMode(rawProjectData.settings.screenMode)
+      : DEFAULT_FRAMES_PER_SECOND);
+
   const output: Record<string, string> = {};
   const symbols: Record<string, string> = {};
   const sceneMap: Record<string, SceneMapData> = {};
@@ -2302,10 +2311,16 @@ const compile = async (
     engineFields: enabledEngineFields,
     engineFieldValues: projectData.engineFieldValues.engineFieldValues,
     usedSceneTypeIds,
+    screenMode: wsc ? projectData.settings.screenMode : undefined,
   });
 
+  /* Screen mode is presentation-only; keeping it out of the save signature
+   * leaves projects that do not use it byte-identical to earlier builds. */
   output[`game_signature.c`] = compileSaveSignature(
-    JSON.stringify(projectData),
+    JSON.stringify({
+      ...projectData,
+      settings: omit(projectData.settings, "screenMode"),
+    }),
   );
 
   return {

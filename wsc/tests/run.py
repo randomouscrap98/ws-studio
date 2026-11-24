@@ -418,6 +418,66 @@ def run_reference(test_dir, out_dir, spec, raw_path, ram_path, width):
     )
 
 
+def parse_rgb(value):
+    if isinstance(value, (list, tuple)):
+        if len(value) != 3:
+            raise TestError("border colour must have three components")
+        return tuple(int(component) for component in value)
+    text = str(value).strip().lstrip("#")
+    if text.lower().startswith("0x"):
+        text = text[2:]
+    if len(text) == 6:
+        return tuple(int(text[i:i + 2], 16) for i in (0, 2, 4))
+    raise TestError("border colour {!r} must be #RRGGBB or [r, g, b]".format(
+        value))
+
+
+def check_border(raw_path, spec, width, height):
+    """Check that every pixel outside a centred logical screen is one colour."""
+    raw = read_bytes(raw_path, "wsrun frame")
+    x0 = spec.get("x", 0)
+    y0 = spec.get("y", 0)
+    screen_width = spec.get("width", width)
+    screen_height = spec.get("height", height)
+    if not all(type(v) is int for v in (x0, y0, screen_width, screen_height)):
+        raise TestError("border rectangle values must be integers")
+    if x0 < 0 or y0 < 0 or screen_width <= 0 or screen_height <= 0:
+        raise TestError("border rectangle is invalid")
+    right = x0 + screen_width
+    bottom = y0 + screen_height
+    if right > width or bottom > height:
+        raise TestError("border rectangle is larger than the frame")
+
+    if len(raw) != width * height * 3:
+        raise TestError("wsrun frame is {} bytes, expected {}".format(
+            len(raw), width * height * 3))
+
+    expected = spec.get("color")
+    if expected is not None:
+        expected = parse_rgb(expected)
+    problems = []
+    checked = 0
+    for y in range(height):
+        inside_row = y0 <= y < bottom
+        for x in range(width):
+            if inside_row and x0 <= x < right:
+                continue
+            got = tuple(raw[(y * width + x) * 3:(y * width + x) * 3 + 3])
+            if expected is None:
+                expected = got
+            if got != expected:
+                problems.append("pixel ({}, {}) is {} not {}".format(
+                    x, y, got, expected))
+                if len(problems) >= 5:
+                    break
+            checked += 1
+        if len(problems) >= 5:
+            break
+    if problems:
+        raise TestError("; ".join(problems))
+    return checked, expected
+
+
 def check_ram(ram_path, elf_path, spec):
     checks = spec.get("ram") or []
     if not checks:
@@ -603,8 +663,14 @@ def run_test(test_json, update_golden, build=True):
 
     if build:
         build_test(spec)
-    raw_path, ram_path, width, _height = run_wsrun(test_dir, out_dir, spec)
+    raw_path, ram_path, width, height = run_wsrun(test_dir, out_dir, spec)
     run_reference(test_dir, out_dir, spec, raw_path, ram_path, width)
+
+    if "border" in spec:
+        spec_border = spec["border"]
+        if not isinstance(spec_border, dict):
+            raise TestError("border must be an object")
+        check_border(raw_path, spec_border, width, height)
 
     if update_golden:
         digest = hashlib.sha256(read_bytes(raw_path, "wsrun frame")).hexdigest()

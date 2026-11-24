@@ -1,0 +1,14 @@
+{
+  "rom": "build/product/tests/product-gb-mode/output.wsc",
+  "elf": "build/product/tests/product-gb-mode/build/product.elf",
+  "build": "tests/product-gb-mode",
+  "frames": 600,
+  "input": "input.txt",
+  "frame_sha256": null,
+  "border": {
+    "x": 32,
+    "width": 160,
+    "height": 144
+  },
+  "ram": "build/product/tests/product-gb-mode/ram.json"
+}

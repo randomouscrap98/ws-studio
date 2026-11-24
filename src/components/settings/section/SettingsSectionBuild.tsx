@@ -15,6 +15,7 @@ import { SearchableCard } from "ui/cards/SearchableCard";
 import { FlexRow } from "ui/spacing/Spacing";
 import { useAppDispatch, useAppSelector } from "store/hooks";
 import { CompilerPresetSelect } from "components/forms/CompilerPresetSelect";
+import { ScreenModeSelect } from "components/forms/ScreenModeSelect";
 import stripInvalidFilenameCharacters from "shared/lib/helpers/stripInvalidFilenameCharacters";
 import { getROMFilename } from "shared/lib/helpers/filePaths";
 
@@ -44,6 +45,9 @@ export const SettingsSectionBuild = ({
   );
   const compilerPreset = useAppSelector(
     (state) => state.project.present.settings.compilerPreset,
+  );
+  const screenMode = useAppSelector(
+    (state) => state.project.present.settings.screenMode,
   );
   const romFilename = useAppSelector(
     (state) => state.project.present.settings.romFilename,
@@ -110,6 +114,16 @@ export const SettingsSectionBuild = ({
     [dispatch],
   );
 
+  const onChangeScreenMode = useCallback(
+    (value: "full" | "gb") =>
+      dispatch(
+        settingsActions.editSettings({
+          screenMode: value,
+        }),
+      ),
+    [dispatch],
+  );
+
   const onReset = useCallback(
     () =>
       dispatch(
@@ -117,6 +131,7 @@ export const SettingsSectionBuild = ({
           openBuildLogOnWarnings: true,
           generateDebugFilesEnabled: false,
           compilerPreset: 3000,
+          screenMode: "full",
         }),
       ),
     [dispatch],
@@ -131,6 +146,9 @@ export const SettingsSectionBuild = ({
         l10n("FIELD_OPEN_BUILD_LOG_ON_WARNINGS"),
         l10n("FIELD_GENERATE_DEBUG_FILES"),
         l10n("FIELD_COMPILER_PRESET"),
+        l10n("FIELD_SCREEN_MODE"),
+        l10n("SCREEN_MODE_FULL"),
+        l10n("SCREEN_MODE_GB"),
       ]}
     >
       <CardAnchor id="settingsBuild" />
@@ -198,6 +216,24 @@ export const SettingsSectionBuild = ({
             name="openBuildFolderOnExport"
             checked={openBuildFolderOnExport}
             onChange={onChangeOpenBuildFolderOnExport}
+          />
+        </SettingRowInput>
+      </SearchableSettingRow>
+
+      <SearchableSettingRow
+        searchTerm={searchTerm}
+        searchMatches={[
+          l10n("FIELD_SCREEN_MODE"),
+          l10n("SCREEN_MODE_FULL"),
+          l10n("SCREEN_MODE_GB"),
+        ]}
+      >
+        <SettingRowLabel>{l10n("FIELD_SCREEN_MODE")}</SettingRowLabel>
+        <SettingRowInput>
+          <ScreenModeSelect
+            name="screenMode"
+            value={screenMode}
+            onChange={onChangeScreenMode}
           />
         </SettingRowInput>
       </SearchableSettingRow>

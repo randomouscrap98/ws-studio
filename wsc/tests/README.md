@@ -67,6 +67,7 @@ A test is a directory `wsc/tests/<name>/` containing `test.json`:
     "args": ["--scroll", "0"],
     "precision": "exact"
   },
+  "border": {"x": 32, "width": 160, "height": 144},
   "ram": [
     {"symbol": "hello_magic", "size": 2, "equals": "0x1234"}
   ]
@@ -106,6 +107,10 @@ A test is a directory `wsc/tests/<name>/` containing `test.json`:
   `"ram_match": {"run": N, "checks": [{"symbol", "offset", "size"}]}` to
   compare those RAM bytes with an earlier run, which is how `save-load`
   checks that the restored values came from the save.
+- `border` (optional) checks that every pixel outside the given rectangle
+  has one colour. If `color` is omitted, the first outside pixel is used as
+  the expected `#RRGGBB`/`[r, g, b]` value; this is how `product-gb-mode`
+  checks the 32-px side borders around the 160 px logical screen.
 - `ram` (optional) lists little-endian value checks, read after the final
   frame. `equals` may be a hex string such as `"0x1234"`. An optional
   `offset` (bytes) is added to the symbol's address, for example
@@ -121,8 +126,9 @@ All engine tests run `wsc/gamerom/gamerom.wsc`. `wsrun --boot-id N` patches
 the one-byte id after the `WSCBOOT` marker in the loaded ROM image, and the
 ROM's `wsc_boot_select()` reads it in `bootstrap_init()`. The next byte in
 the same slot is the logical screen width; `wsrun --screen-width 160`
-selects the GB-width oracle mode (the default is 224). This survives the
-CRT's IRAM initialisation, unlike a RAM poke before the first frame. The
+selects the GB-width oracle mode (0 keeps the width selected by the exported
+bootstrap, and 224 forces full width). This survives the CRT's IRAM
+initialisation, unlike a RAM poke before the first frame. The
 table lives in `wsc/gamerom/src/platform.c`; `BOOT_SCENES` in `run.py` maps
 the names used by `test.json` to the ids in `test_scenes.h`.
 
@@ -165,7 +171,10 @@ The Python oracles take marker-relative frame counts too. In particular,
   removes an opposite pair instead of choosing one direction.
 - `_negative/wrong-magic`: same ROM as `hello`, but waits for
   `hello_magic == 0x9999`, which never happens, so it must fail. Run it with
-  `test-negative`.
+  `test-negative`. The `gb-mode` Makefile target (`tools/gb_mode_visual.py`)
+samples several walking and edge frames at 160 px, checks the plain border
+on every one, and compares the final walking frame inside the logical area
+with the normal 160 px reference.
 - `vmrom`: runs `wsc/vmrom`, which executes two far-const script banks
   through the portable VM core and checks the results in `script_memory`
   and named RAM variables.
@@ -299,6 +308,11 @@ The keypad values used by the input tests correspond to the libws
   default TOPDOWN scene added (the template itself has no scenes, so GB
   Studio's exporter rejects it). It boots that scene and checks
   `current_scene` and the player at (2304, 2304).
+- `product-gb-mode`: the same gbs2 title-to-Sample-Town build with the
+  project setting `screenMode` set to `"gb"`. It runs without
+  `--screen-width`; the exported bootstrap must select 160 px, and the final
+  frame must have the border colour in the 32-px side bands. RAM checks pin
+  `hal_screen_w_px` to 160 and `hal_screen_w` to 20.
 
 The product build is `wsc/product/`; it shares the engine source list, C
 flags and linker flags with `wsc/gamerom` through `wsc/engine.mk`. Its build

@@ -119,6 +119,13 @@ export const SpriteModeSetting = Type.Union([
 
 export type SpriteModeSetting = Static<typeof SpriteModeSetting>;
 
+export const ScreenModeSetting = Type.Union([
+  Type.Literal("full"),
+  Type.Literal("gb"),
+]);
+
+export type ScreenModeSetting = Static<typeof ScreenModeSetting>;
+
 export const ScriptEventArgs = Type.Record(Type.String(), Type.Unknown());
 
 export type ScriptEventArgs = Static<typeof ScriptEventArgs>;
@@ -983,6 +990,7 @@ export const SettingsResource = Type.Object({
   scriptEventDefaultPresets: Type.Record(Type.String(), Type.String()),
   runSceneSelectionOnly: Type.Boolean(),
   spriteMode: SpriteModeSetting,
+  screenMode: Type.Optional(ScreenModeSetting),
   openBuildFolderOnExport: Type.Boolean(),
   romFilename: Type.String(),
   defaultSceneTypeId: Type.String(),

@@ -329,7 +329,8 @@ def parse_engine_init(path, constants):
     while i < len(lines):
         m = re.match(
             r"^_(start_scene_x|start_scene_y|start_scene_dir|start_scene|"
-            r"start_player_move_speed|start_player_anim_tick|ui_fonts)::\s*(.*)$",
+            r"start_player_move_speed|start_player_anim_tick|"
+            r"wsc_screen_width|ui_fonts)::\s*(.*)$",
             lines[i],
         )
         if not m:
@@ -421,6 +422,8 @@ def write_bootstrap(out_dir, init_data, s2c_header_name, scenes):
         '#include "gbs_types.h"',
         '#include "data/data_bootstrap.h"',
     ]
+    if init_data.get("wsc_screen_width") is not None:
+        lines.append('#include "hal.h"')
     for font in init_data.get("ui_fonts", []):
         lines.append('#include "data/{}.h"'.format(font))
     lines.extend([
@@ -473,9 +476,19 @@ def write_bootstrap(out_dir, init_data, s2c_header_name, scenes):
     for name, size, value in init_data.get("globals", []):
         ctype = "WORD" if size == 16 else "UBYTE"
         lines.append("__attribute__((weak)) {} {};".format(ctype, name))
+    if init_data.get("wsc_screen_width") is not None:
+        lines.extend([
+            "",
+            "#define BOOT_SCREEN_WIDTH {}".format(
+                init_data["wsc_screen_width"]),
+            "",
+            "/* WSC project screen mode; the platform may override it at run time. */",
+        ])
     lines.extend(["", "void bootstrap_init(void) {"])
     for name, size, value in init_data.get("globals", []):
         lines.append("    {} = {};".format(name, value))
+    if init_data.get("wsc_screen_width") is not None:
+        lines.append("    hal_screen_set_width(BOOT_SCREEN_WIDTH);")
     lines.extend([
         "    wsc_boot_select(&start_scene, &start_scene_x, &start_scene_y);",
         "}",

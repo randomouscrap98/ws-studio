@@ -29,7 +29,7 @@ HOST_DEPS := $(HOST_SRCS) $(GBVM_INCLUDE)/vm.h $(WSC_DIR)vmtest/vm_bytecode.h
 
 .PHONY: accept test test-negative wsrun gb-core gb-oracle gb-platform-smoke \
 	apu-oracle audio-oracle parallax-visual vertical-visual vertical-switch \
-	host-test gen-dispatch aad-check aad-check-test \
+	gb-mode host-test gen-dispatch aad-check aad-check-test \
 	s2c-check s2c-equiv d2c-equiv product
 
 # Build a product ROM from an exported project. The CLI command `make:wsc`
@@ -92,6 +92,13 @@ vertical-visual: wsrun
 vertical-switch: wsrun
 	$(MAKE) -C $(WSC_DIR)gamerom
 	$(PYTHON) $(WSC_DIR)tools/vertical_switch.py
+
+# GB-compatible 160 px mode: every sampled frame must have the plain border
+# outside the centred logical screen, and a walking frame must match the
+# normal 160 px scene reference inside it.
+gb-mode: wsrun
+	$(MAKE) -C $(WSC_DIR)gamerom
+	$(PYTHON) $(WSC_DIR)tools/gb_mode_visual.py
 
 # gcc-ia16 can emit AAD/AAM with a non-10 immediate, which the V30MZ
 # mis-executes.  Every gamerom/product ELF is checked by its build; this
