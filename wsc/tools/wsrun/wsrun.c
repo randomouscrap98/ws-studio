@@ -85,6 +85,19 @@ struct options {
     bool have_max_ticks;
     const char *trace;
     bool input_tick;
+
+    /* APU register-write trace.  A GB build exposes it from the core hook;
+     * a WSC build has a RAM ring the ROM fills in. */
+    const char *apu_trace;
+    uint32_t apu_counter;
+    uint32_t apu_init;
+    uint32_t apu_dosound;
+    bool have_apu_counter;
+    uint32_t apu_head;
+    bool have_apu_head;
+    uint32_t apu_ring;
+    uint32_t apu_ring_size;
+    bool have_apu_ring;
 };
 
 struct input_event {
@@ -110,6 +123,36 @@ static struct input_event *input_events;
 static size_t input_event_count;
 static size_t input_event_cap;
 static uint32_t input_mask;
+
+struct apu_entry {
+    uint16_t group;
+    uint8_t reg;
+    uint8_t value;
+};
+
+struct apu_state {
+    FILE *file;
+    bool host_mode;             /* drain via dlsym from the core */
+    bool ram_mode;              /* read a ring in system RAM */
+    void (*enable)(unsigned, unsigned, unsigned);
+    void (*disable)(void);
+    unsigned (*drain)(struct apu_entry *, unsigned);
+    uint16_t consumed;          /* RAM ring sequence read so far */
+    uint32_t head_addr;
+    uint32_t ring_addr;
+    uint32_t ring_size;
+    uint32_t groups_written;
+    uint32_t engine_tick;
+
+    bool have_group;
+    uint16_t group;
+    uint32_t group_engine_tick;
+    struct apu_entry *entries;
+    size_t entry_count;
+    size_t entry_cap;
+};
+
+static struct apu_state apu;
 
 static void core_log(enum retro_log_level level, const char *fmt, ...)
 {
@@ -779,7 +822,9 @@ static void usage(FILE *stream)
             "[--boot-id N] [--screen-width N] [--orientation H|V]\n"
             "             [--poke ADDR:SIZE:VALUE] "
             "[--tick ADDR:SIZE [--tick-gate ADDR:SIZE] [--trace OUT] "
-            "[--max-ticks N] [--input-tick]]\n");
+            "[--max-ticks N] [--input-tick]]\n"
+            "             [--apu-trace OUT (--apu-counter ADDR:ADDR:ADDR | "
+            "--apu-head ADDR --apu-ring ADDR:SIZE)]\n");
 }
 
 /* The gamerom image carries this marker next to a one-byte boot-scene id,
@@ -868,6 +913,210 @@ static void *load_symbol(void *handle, const char *name)
             goto cleanup;                                                      \
         }                                                                      \
     } while (0)
+
+
+static bool parse_addr_u32(const char *text, uint32_t *address,
+                           uint32_t *size)
+{
+    char *copy = strdup(text);
+    char *sep;
+    bool ok = false;
+
+    if (!copy)
+        return false;
+    sep = strchr(copy, ':');
+    if (!sep)
+        goto done;
+    *sep++ = '\0';
+    if (!parse_u32_base(copy, 0, address) ||
+        !parse_u32_base(sep, 0, size))
+        goto done;
+    ok = true;
+done:
+    free(copy);
+    return ok;
+}
+
+static bool apu_flush_group(void)
+{
+    uint32_t count = (uint32_t)apu.entry_count;
+    size_t i;
+
+    if (!apu.have_group)
+        return true;
+    if (!write_u32(apu.file, apu.group) ||
+        !write_u32(apu.file, apu.group_engine_tick) ||
+        !write_u32(apu.file, count))
+        return false;
+    for (i = 0; i < apu.entry_count; i++) {
+        uint8_t pair[2];
+        pair[0] = apu.entries[i].reg;
+        pair[1] = apu.entries[i].value;
+        if (!write_bytes(apu.file, pair, sizeof(pair)))
+            return false;
+    }
+    apu.groups_written++;
+    apu.have_group = false;
+    apu.entry_count = 0;
+    return true;
+}
+
+static bool apu_add_entry(uint16_t group, uint8_t reg, uint8_t value)
+{
+    struct apu_entry *grown;
+    size_t new_cap;
+
+    if (apu.have_group && group != apu.group) {
+        if (!apu_flush_group())
+            return false;
+    }
+    if (!apu.have_group) {
+        apu.have_group = true;
+        apu.group = group;
+        apu.group_engine_tick = apu.engine_tick;
+        apu.entry_count = 0;
+    }
+    if (apu.entry_count == apu.entry_cap) {
+        new_cap = apu.entry_cap ? apu.entry_cap * 2 : 64;
+        grown = realloc(apu.entries, new_cap * sizeof(*grown));
+        if (!grown) {
+            fprintf(stderr, "error: out of memory for the APU trace\n");
+            return false;
+        }
+        apu.entries = grown;
+        apu.entry_cap = new_cap;
+    }
+    apu.entries[apu.entry_count].group = group;
+    apu.entries[apu.entry_count].reg = reg;
+    apu.entries[apu.entry_count].value = value;
+    apu.entry_count++;
+    return true;
+}
+
+static bool apu_pump(const uint8_t *ram_data, size_t ram_size)
+{
+    if (!apu.file)
+        return true;
+
+    if (apu.host_mode) {
+        struct apu_entry buffer[128];
+        for (;;) {
+            unsigned count = apu.drain(buffer, 128);
+            unsigned i;
+            for (i = 0; i < count; i++) {
+                if (!apu_add_entry(buffer[i].group, buffer[i].reg,
+                                   buffer[i].value))
+                    return false;
+            }
+            if (count < 128)
+                break;
+        }
+        return true;
+    }
+
+    if (apu.ram_mode) {
+        uint32_t head;
+        uint16_t diff;
+        uint32_t mask = apu.ring_size - 1;
+
+        if (!ram_value(ram_data, ram_size, apu.head_addr, 2, &head)) {
+            fprintf(stderr, "error: APU head address is outside RAM\n");
+            return false;
+        }
+        diff = (uint16_t)((uint16_t)head - apu.consumed);
+        if (diff > apu.ring_size) {
+            fprintf(stderr, "error: APU ring overflow (%u entries)\n",
+                    diff);
+            return false;
+        }
+        while (diff) {
+            uint32_t index = (uint32_t)(apu.consumed & mask);
+            const uint8_t *entry = ram_data + apu.ring_addr + index * 4;
+            uint16_t group = (uint16_t)(entry[0] | (entry[1] << 8));
+            if ((uint64_t)apu.ring_addr + index * 4 + 4 > ram_size) {
+                fprintf(stderr, "error: APU ring is outside RAM\n");
+                return false;
+            }
+            if (!apu_add_entry(group, entry[2], entry[3]))
+                return false;
+            apu.consumed++;
+            diff--;
+        }
+    }
+    return true;
+}
+
+static bool apu_start(const struct options *opts, void *handle,
+                      const uint8_t *ram_data, size_t ram_size)
+{
+    static const char magic[8] = { 'G', 'B', 'O', 'A', 'P', 'U', 0, 0 };
+
+    if (!opts->apu_trace)
+        return true;
+    apu.file = fopen(opts->apu_trace, "wb");
+    if (!apu.file) {
+        fprintf(stderr, "error: cannot create '%s': %s\n", opts->apu_trace,
+                strerror(errno));
+        return false;
+    }
+    if (!write_bytes(apu.file, magic, sizeof(magic)) ||
+        !write_u32(apu.file, 1)) {
+        fprintf(stderr, "error: cannot write APU trace header\n");
+        return false;
+    }
+    apu.engine_tick = 0;
+
+    if (opts->have_apu_counter) {
+        apu.host_mode = true;
+        *(void **)(&apu.enable) = load_symbol(handle, "ws_apu_trace_enable");
+        *(void **)(&apu.disable) = load_symbol(handle, "ws_apu_trace_disable");
+        *(void **)(&apu.drain) = load_symbol(handle, "ws_apu_trace_drain");
+        if (!apu.enable || !apu.disable || !apu.drain) {
+            fprintf(stderr, "error: core has no APU trace hook (needs the "
+                    "wsrun SameBoy patch)\n");
+            return false;
+        }
+        apu.enable(opts->apu_counter, opts->apu_init, opts->apu_dosound);
+    } else {
+        uint32_t head;
+        apu.ram_mode = true;
+        apu.head_addr = opts->apu_head;
+        apu.ring_addr = opts->apu_ring;
+        apu.ring_size = opts->apu_ring_size;
+        if ((uint64_t)apu.ring_addr +
+                (uint64_t)apu.ring_size * 4 > ram_size) {
+            fprintf(stderr, "error: APU ring is outside the RAM dump\n");
+            return false;
+        }
+        if (!ram_value(ram_data, ram_size, apu.head_addr, 2, &head)) {
+            fprintf(stderr, "error: APU head address is outside RAM\n");
+            return false;
+        }
+        apu.consumed = (uint16_t)head;
+    }
+    return true;
+}
+
+static bool apu_finish(void)
+{
+    bool ok = true;
+
+    if (!apu.file)
+        return true;
+    if (!apu_flush_group())
+        ok = false;
+    if (apu.host_mode)
+        apu.disable();
+    if (fclose(apu.file) != 0) {
+        fprintf(stderr, "error: cannot close APU trace: %s\n",
+                strerror(errno));
+        ok = false;
+    }
+    apu.file = NULL;
+    free(apu.entries);
+    apu.entries = NULL;
+    return ok;
+}
 
 int main(int argc, char **argv)
 {
@@ -1044,6 +1293,67 @@ int main(int argc, char **argv)
             opts.trace = argv[i];
         } else if (strcmp(arg, "--input-tick") == 0) {
             opts.input_tick = true;
+        } else if (strcmp(arg, "--apu-trace") == 0) {
+            if (++i >= (uint32_t)argc)
+                goto bad_args;
+            opts.apu_trace = argv[i];
+        } else if (strcmp(arg, "--apu-counter") == 0) {
+            if (++i >= (uint32_t)argc)
+                goto bad_args;
+            {
+                char *copy = strdup(argv[i]);
+                char *first, *second;
+                bool ok = false;
+                if (copy) {
+                    first = strchr(copy, ':');
+                    if (first) {
+                        *first++ = '\0';
+                        second = strchr(first, ':');
+                        if (second) {
+                            *second++ = '\0';
+                            ok = parse_u32_base(copy, 0, &opts.apu_counter) &&
+                                 parse_u32_base(first, 0, &opts.apu_init) &&
+                                 parse_u32_base(second, 0, &opts.apu_dosound);
+                        }
+                    }
+                    free(copy);
+                }
+                if (!ok) {
+                    fprintf(stderr, "error: invalid APU counter '%s' "
+                            "(expected COUNTER:HUGE_INIT:HUGE_DOSOUND)\n",
+                            argv[i]);
+                    usage(stderr);
+                    return 2;
+                }
+            }
+            opts.have_apu_counter = true;
+        } else if (strcmp(arg, "--apu-head") == 0) {
+            if (++i >= (uint32_t)argc)
+                goto bad_args;
+            if (!parse_u32_base(argv[i], 0, &opts.apu_head)) {
+                fprintf(stderr, "error: invalid APU head address '%s'\n",
+                        argv[i]);
+                usage(stderr);
+                return 2;
+            }
+            opts.have_apu_head = true;
+        } else if (strcmp(arg, "--apu-ring") == 0) {
+            if (++i >= (uint32_t)argc)
+                goto bad_args;
+            if (!parse_addr_u32(argv[i], &opts.apu_ring,
+                                &opts.apu_ring_size)) {
+                fprintf(stderr, "error: invalid APU ring '%s' "
+                        "(expected ADDR:SIZE)\n", argv[i]);
+                usage(stderr);
+                return 2;
+            }
+            if (opts.apu_ring_size == 0 ||
+                (opts.apu_ring_size & (opts.apu_ring_size - 1))) {
+                fprintf(stderr, "error: APU ring size must be a power of "
+                        "two\n");
+                return 2;
+            }
+            opts.have_apu_ring = true;
         } else {
             fprintf(stderr, "error: unknown argument '%s'\n", arg);
             usage(stderr);
@@ -1072,6 +1382,28 @@ bad_args:
     }
     if (opts.input_tick && !opts.input) {
         fprintf(stderr, "error: --input-tick requires --input\n");
+        return 2;
+    }
+    if (opts.apu_trace) {
+        bool ram = opts.have_apu_head || opts.have_apu_ring;
+        if (opts.have_apu_counter && ram) {
+            fprintf(stderr, "error: --apu-counter and --apu-head/--apu-ring "
+                    "are exclusive\n");
+            return 2;
+        }
+        if (!opts.have_apu_counter && !ram) {
+            fprintf(stderr, "error: --apu-trace needs either --apu-counter "
+                    "or --apu-head/--apu-ring\n");
+            return 2;
+        }
+        if (ram && !(opts.have_apu_head && opts.have_apu_ring)) {
+            fprintf(stderr, "error: --apu-head and --apu-ring are both "
+                    "required\n");
+            return 2;
+        }
+    } else if (opts.have_apu_counter || opts.have_apu_head ||
+               opts.have_apu_ring) {
+        fprintf(stderr, "error: APU options require --apu-trace\n");
         return 2;
     }
 
@@ -1171,6 +1503,9 @@ bad_args:
         free(sram_data);
     }
 
+    if (!apu_start(&opts, handle, ram_data, ram_size))
+        goto cleanup;
+
     if (opts.have_marker) {
         bool found = false;
 
@@ -1188,6 +1523,9 @@ bad_args:
                 fprintf(stderr, "error: %s\n", video_error_message);
                 goto cleanup;
             }
+            apu.engine_tick = 0;
+            if (!apu_pump(ram_data, ram_size))
+                goto cleanup;
             for (j = 0; j < opts.marker_count; j++) {
                 uint32_t value;
 
@@ -1281,6 +1619,9 @@ bad_args:
                 fprintf(stderr, "error: %s\n", video_error_message);
                 goto cleanup;
             }
+            apu.engine_tick = logical_ticks;
+            if (!apu_pump(ram_data, ram_size))
+                goto cleanup;
             if (!ram_value(ram_data, ram_size, opts.tick_address,
                            opts.tick_width, &value)) {
                 fprintf(stderr, "error: tick address left the RAM dump\n");
@@ -1335,8 +1676,14 @@ bad_args:
                 fprintf(stderr, "error: %s\n", video_error_message);
                 goto cleanup;
             }
+            apu.engine_tick = i;
+            if (!apu_pump(ram_data, ram_size))
+                goto cleanup;
         }
     }
+
+    if (!apu_finish())
+        goto cleanup;
 
     if ((opts.raw || opts.png) && !have_frame) {
         fprintf(stderr, "error: no video frame was produced\n");
@@ -1380,6 +1727,8 @@ bad_args:
     ok = true;
 
 cleanup:
+    if (apu.file)
+        apu_finish();
     if (did_load)
         core.unload_game();
     if (did_init)

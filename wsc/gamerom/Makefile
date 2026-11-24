@@ -71,6 +71,11 @@ COMPILER_DEPS	:= $(shell find $(ROOT_DIR)/src/lib/compiler \
 			$(ROOT_DIR)/src/shared/lib/resources \
 			$(ROOT_DIR)/src/shared/lib/helpers -type f 2>/dev/null) \
 			$(ROOT_DIR)/src/consts.ts
+# The export embeds a copy of the engine headers and sources, so any engine
+# change must re-export rather than compile the new engine against old
+# headers.
+ENGINE_DEPS	:= $(shell find $(GBVM_DIR) -type f \
+			\( -name '*.c' -o -name '*.h' -o -name '*.s' \) 2>/dev/null)
 
 DATA_SOURCES	:= $(shell find $(GEN_DIR)/data -name '*.c' 2>/dev/null | sort)
 DATA_OBJS	:= $(patsubst $(GEN_DIR)/data/%.c,$(OBJDIR)/data/%.o,$(DATA_SOURCES))
@@ -140,7 +145,7 @@ $(RAM_WALK_WALL): $(ROM) $(ELF) $(WSC_DIR)/tools/walk_oracle.py \
 export-data:
 	$(WSC_DIR)/export/run.sh
 
-$(EXPORT_READY): $(COMPILER_DEPS) $(PROJECT_DEPS)
+$(EXPORT_READY): $(COMPILER_DEPS) $(PROJECT_DEPS) $(ENGINE_DEPS)
 	$(WSC_DIR)/export/run.sh
 
 # One script bank. The layout-pad script is always last, so the whole suite

@@ -1,0 +1,15 @@
+{
+  "name": "apu-underground",
+  "description": "Deeper Underground: Rulz_UndergroundCave",
+  "frames": 2800,
+  "apuTicks": 2000,
+  "startMarker": "last",
+  "gb": {
+    "startSceneId": "a15eed10-615c-488a-b972-b4b37ccfc14e",
+    "startX": 5,
+    "startY": 4
+  },
+  "wsc": {
+    "bootId": 12
+  }
+}

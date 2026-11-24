@@ -26,7 +26,8 @@ wsc/build/wsrun --core SO --rom ROM --frames N \
     [--marker ADDR:SIZE:VALUE [--marker-timeout N]] [--boot-id N] \
     [--screen-width N] [--orientation H|V] [--poke ADDR:SIZE:VALUE] \
     [--sram-in FILE] [--sram-out FILE] \
-    [--tick ADDR:SIZE [--tick-gate ADDR:SIZE] [--trace OUT] [--max-ticks N] [--input-tick]]
+    [--tick ADDR:SIZE [--tick-gate ADDR:SIZE] [--trace OUT] [--max-ticks N] [--input-tick]] \
+    [--apu-trace OUT (--apu-counter COUNTER:INIT:DOSOUND | --apu-head ADDR --apu-ring ADDR:SIZE)]
 ```
 
 - `--frames N` runs `retro_run` exactly N times, as fast as possible. With
@@ -66,6 +67,18 @@ wsc/build/wsrun --core SO --rom ROM --frames N \
   `vm_exception_code`; the engine resets `game_time` inside its scene-change
   and load handlers, where a frame boundary can otherwise capture a
   half-updated handler state.
+- `--apu-trace OUT` writes the GB APU register-write stream. Each record is
+  `group u32, engine_tick u32, count u32`, then `count` `(reg, value)` byte
+  pairs. `group` is the hUGE driver tick the write belongs to; a `reg` of
+  `0xFE` marks the hUGE_init of a new song. Register bytes are offsets from
+  `$FF10` (`0x20..0x2F` are wave RAM).
+  GB mode (`--apu-counter COUNTER:INIT:DOSOUND`, using SameBoy's write
+  callback patched in by `fetch-gb-core.sh`) needs the hUGE counter byte and
+  the `hUGE_init`/`hUGE_dosound` addresses. The write callback groups by the
+  driver's own tick counter and recognises hUGE_init by its PC. WSC mode
+  (`--apu-head ADDR --apu-ring ADDR:SIZE`) drains the engine's RAM ring
+  (`huge_apu_log`); the ring size must be a power of two. `apu_oracle.py`
+  uses both modes.
 - `--boot-id N` patches the byte following the `WSCBOOT` marker in the
   loaded ROM image. The gamerom image uses it to select a start scene from
   its run-time table; the patch is in memory only.

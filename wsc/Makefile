@@ -25,7 +25,7 @@ HOST_SRCS := $(GBVM_CORE)/vm.c $(GBVM_CORE)/vm_dispatch.c \
 	$(WSC_DIR)host/vm_host.c $(WSC_DIR)vmtest/vmtest.c $(S2C_TEST_C)
 HOST_DEPS := $(HOST_SRCS) $(GBVM_INCLUDE)/vm.h $(WSC_DIR)vmtest/vm_bytecode.h
 
-.PHONY: test test-negative wsrun gb-core gb-oracle gb-platform-smoke \
+.PHONY: test test-negative wsrun gb-core gb-oracle gb-platform-smoke apu-oracle \
 	parallax-visual vertical-visual vertical-switch host-test gen-dispatch \
 	s2c-check s2c-equiv d2c-equiv product
 
@@ -57,6 +57,12 @@ gb-oracle: wsrun gb-core
 gb-platform-smoke: wsrun gb-core
 	$(PYTHON) $(WSC_DIR)tools/gbdiff.py --config $(WSC_DIR)oracle/platform.json \
 		--platform-smoke
+
+# Compare the C hUGE port's virtual APU writes with the GB driver's NRxx
+# writes, one hUGE song tick at a time.  Every config in wsc/oracle/apu/ runs.
+apu-oracle: wsrun gb-core
+	$(MAKE) -C $(WSC_DIR)gamerom
+	$(PYTHON) $(WSC_DIR)tools/apu_oracle.py --all
 
 # Captures GB and WSC frames at a few ticks and checks each parallax band's
 # horizontal offset against the GB reference render.

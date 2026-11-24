@@ -85,38 +85,9 @@ void fullscreen_LCD_isr(void) {
 void VBL_isr(void) {
 }
 
-/* ---- audio driver stub ---- */
+/* NR50 is still a plain RAM byte: VM_SOUND_MASTER_VOL writes it directly.
+ * The music driver itself goes through the virtual APU in huge_wsc.c. */
 volatile UBYTE NR50_REG;
-volatile unsigned char hUGE_mute_mask;
-uint8_t music_mute_mask;
-uint8_t music_effective_mute;
-uint8_t music_global_mute_mask;
-script_event_t music_events[4];
-/* The save blob includes the music state.  The WSC player is still a stub,
- * but the globals have to exist and start in the engine's "stopped" state. */
-volatile uint8_t music_current_track_bank = MUSIC_STOP_BANK;
-const TRACK_T FAR *music_next_track;
-const TRACK_T FAR *music_current_track;
-uint8_t music_sfx_priority;
-
-void music_init_driver(void) {
-}
-
-void music_init_events(uint8_t preserve) {
-    (void)preserve;
-}
-
-void music_events_update(void) {
-}
-
-uint8_t music_events_poll(void) {
-    return 0;
-}
-
-void hUGETrackerRoutine(unsigned char tick, unsigned int param) {
-    (void)tick;
-    (void)param;
-}
 
 /* ---- serial link stub ---- */
 void SIO_init(void) {

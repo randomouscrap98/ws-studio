@@ -1,0 +1,15 @@
+{
+  "name": "apu-lightmood",
+  "description": "Player's House: Rulz_LightMood",
+  "frames": 2800,
+  "apuTicks": 2000,
+  "startMarker": "last",
+  "gb": {
+    "startSceneId": "c22cad6f-1191-4623-911d-1ec9a7b52fe6",
+    "startX": 10,
+    "startY": 10
+  },
+  "wsc": {
+    "bootId": 17
+  }
+}

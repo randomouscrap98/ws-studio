@@ -83,6 +83,12 @@ void process_VM(void) {
                     if ((game_time & 0x0F) == 0x00) timers_update();    // update timers
                     music_events_update();                              // update music events
                 }
+#ifdef __ia16__
+                /* The GB engine ticks music from a timer ISR even while the
+                 * VM is locked.  WSC has no such timer; tick it once per
+                 * engine frame here. */
+                music_play_isr();
+#endif
 
                 toggle_shadow_OAM();
 

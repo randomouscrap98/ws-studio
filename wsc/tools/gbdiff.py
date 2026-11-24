@@ -285,6 +285,22 @@ def compiler_digest():
     return digest.hexdigest()
 
 
+def engine_digest():
+    """Fingerprint the engine tree copied into an export.
+
+    Variant exports cache their generated C tree; a changed engine header
+    (for example the WSC music manager) must invalidate that cache just like
+    a compiler change does.
+    """
+    digest = hashlib.sha256()
+    root = ROOT / "appData" / "engine" / "gbvm"
+    for path in sorted(root.rglob("*")):
+        if path.is_file():
+            digest.update(str(path.relative_to(ROOT)).encode("utf-8"))
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def ensure_wsrun():
     if not WSRUN.is_file():
         run(["make", "-C", WSC_DIR / "tools" / "wsrun"], what="wsrun build")
@@ -487,7 +503,8 @@ def ensure_variant_wsc_rom(variant):
     rom = root / "gamerom.wsc"
     elf = build / "gamerom.elf"
     stamp = root / "export.stamp"
-    digest = variant["digest"] + ":" + compiler_digest()
+    digest = (variant["digest"] + ":" + compiler_digest() + ":" +
+              engine_digest())
     exported = (export / "src" / "data" / "scene_sample_town.c").is_file()
     if (not exported or not stamp.is_file() or
             stamp.read_text().strip() != digest):

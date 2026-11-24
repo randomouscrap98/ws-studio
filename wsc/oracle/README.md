@@ -225,6 +225,22 @@ script, so the copied state stays aligned.
   `D2C_BANK_LIST`, and the gamerom/datarom `vm_bank_base()` tables reserve
   slot 0 for "no script".
 
+## APU write trace
+
+`make -C wsc apu-oracle` runs `wsc/tools/apu_oracle.py` over every config in
+`wsc/oracle/apu/`. It compares the C hUGE port's virtual APU writes with the
+real GB driver's NRxx writes, one hUGE song tick (one `hUGE_dosound` call) at
+a time. GB writes come from SameBoy's write-memory callback (patched in by
+`wsc/tools/wsrun/fetch-gb-core.sh` and grouped by the driver's own counter
+byte); WSC writes come from the port's RAM log. Both sides emit a marker for
+`hUGE_init`, so boot/title music is skipped and the comparison starts at the
+selected song marker. The song configs compare 2000 ticks each:
+`outside.json` (Rulz_Outside), `underground.json` (Rulz_UndergroundCave),
+`intro.json` (Rulz_Intro) and `lightmood.json` (Rulz_LightMood).
+`change-stop.json` uses `variants/apu-change.json` to replace Sample Town's
+scene script with Play Outside -> Wait 60 -> Play EchoExample -> Wait 300 ->
+Stop, then compares every tick from the EchoExample marker to the stop cut.
+
 ## Addresses and layouts
 
 No RAM address is hard-coded. GB addresses come from the linker `.noi`, WSC
