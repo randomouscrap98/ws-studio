@@ -16,6 +16,7 @@ type BuildOptions = {
   make?: boolean;
   debugEnabled?: boolean;
   wsc?: boolean;
+  framesPerSecond?: number;
   useCustomWebTemplate?: boolean;
   progress: (msg: string) => void;
   warnings: (msg: string) => void;
@@ -34,6 +35,7 @@ const buildProject = async (
     romFilename,
     debugEnabled = false,
     wsc = true,
+    framesPerSecond,
     useCustomWebTemplate = true,
     make = true,
     progress = (_msg: string) => {},
@@ -50,6 +52,7 @@ const buildProject = async (
     romFilename,
     debugEnabled,
     wsc,
+    framesPerSecond,
     make,
     progress,
     warnings,

@@ -35,6 +35,13 @@ ensure_cli "$repo" "$cli"
 tmp="$repo/wsc/build/cli-tmp"
 mkdir -p "$tmp" "$(dirname "$destination")"
 
+# WSC_FPS lets the test harness pin old product tests to GB timing (60).
+# "default" means pass no --fps so the CLI uses its WonderSwan default (75.47).
+fps_args=()
+if [[ -n "${WSC_FPS:-}" && "$WSC_FPS" != "default" ]]; then
+    fps_args=(--fps "$WSC_FPS")
+fi
+
 # ELECTRON_OVERRIDE_DIST_PATH stops electron/index.js downloading the Electron
 # binary when the CLI imports `app`; no Electron process is ever started.
 if [[ -n "$state" ]]; then
@@ -42,10 +49,10 @@ if [[ -n "$state" ]]; then
     TMPDIR="$tmp" \
     ELECTRON_OVERRIDE_DIST_PATH="$repo/node_modules/electron/dist" \
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
-        node "$cli" make:wsc "$project" "$destination"
+        node "$cli" make:wsc "$project" "$destination" "${fps_args[@]}"
 else
     TMPDIR="$tmp" \
     ELECTRON_OVERRIDE_DIST_PATH="$repo/node_modules/electron/dist" \
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
-        node "$cli" make:wsc "$project" "$destination"
+        node "$cli" make:wsc "$project" "$destination" "${fps_args[@]}"
 fi

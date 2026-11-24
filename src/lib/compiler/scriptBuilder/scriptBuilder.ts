@@ -40,6 +40,7 @@ import {
 import { calculateAutoFadeEventId } from "shared/lib/scripts/eventHelpers";
 import keyBy from "lodash/keyBy";
 import { calculateTextBoxHeight } from "shared/lib/helpers/dialogue";
+import { framesPerSecondRatio } from "shared/lib/compiler/frames";
 import {
   pxToSubpx,
   pxToSubpxVel,
@@ -1108,7 +1109,9 @@ class ScriptBuilder extends ScriptBuilderBase {
     );
     if (rpnOps.length === 1 && rpnOps[0].type === "number") {
       const frames =
-        units === "time" ? Math.ceil(rpnOps[0].value * 60) : rpnOps[0].value;
+        units === "time"
+          ? Math.ceil(rpnOps[0].value * this.options.framesPerSecond)
+          : rpnOps[0].value;
       this._addComment(`Wait ${frames} frames`);
       if (frames < 5) {
         for (let i = 0; i < frames; i++) {
@@ -1124,8 +1127,15 @@ class ScriptBuilder extends ScriptBuilderBase {
       const rpn = this._rpn();
       this._performValueRPN(rpn, rpnOps, localsLookup);
       if (units === "time") {
-        rpn.int16(60);
+        const { multiplier, divisor } = framesPerSecondRatio(
+          this.options.framesPerSecond,
+        );
+        rpn.int16(multiplier);
         rpn.operator(".MUL");
+        if (divisor !== 1) {
+          rpn.int16(divisor);
+          rpn.operator(".DIV");
+        }
       }
       rpn.refSetVariable(waitArgsRef).stop();
       this._invoke("wait_frames", 0, waitArgsRef);
@@ -2037,10 +2047,23 @@ class ScriptBuilder extends ScriptBuilderBase {
 
     let frames: ScriptBuilderStackVariable = 0;
     if (delay.type === "number") {
-      frames = units === "time" ? Math.ceil(delay.value * 60) : delay.value;
+      frames =
+        units === "time"
+          ? Math.ceil(delay.value * this.options.framesPerSecond)
+          : delay.value;
     } else if (delay.type === "constant") {
       const symbol = this.getConstantSymbol(delay.value);
-      frames = units === "time" ? `^/(${symbol} * 60)/` : symbol;
+      if (units === "time") {
+        const { multiplier, divisor } = framesPerSecondRatio(
+          this.options.framesPerSecond,
+        );
+        frames =
+          divisor === 1
+            ? `^/(${symbol} * ${multiplier})/`
+            : `^/(${symbol} * ${multiplier} / ${divisor})/`;
+      } else {
+        frames = symbol;
+      }
     }
 
     if (this._isIndirectVariable(timerVariable)) {

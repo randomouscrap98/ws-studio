@@ -1,4 +1,5 @@
 import { ensureNumber } from "shared/types";
+import { DEFAULT_FRAMES_PER_SECOND } from "shared/lib/compiler/frames";
 import { lexText, Token } from "shared/lib/compiler/lexText";
 
 type TextAction = {
@@ -68,6 +69,9 @@ export const chunkTokensOnWaitCodes = (tokens: Token[]): TokenChunk[] => {
   return output;
 };
 
-export const chunkTextOnWaitCodes = (input: string): TokenChunk[] => {
-  return chunkTokensOnWaitCodes(lexText(input));
+export const chunkTextOnWaitCodes = (
+  input: string,
+  framesPerSecond = DEFAULT_FRAMES_PER_SECOND,
+): TokenChunk[] => {
+  return chunkTokensOnWaitCodes(lexText(input, framesPerSecond));
 };

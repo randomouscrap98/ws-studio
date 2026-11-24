@@ -1,6 +1,10 @@
 import keyBy from "lodash/keyBy";
 import uniq from "lodash/uniq";
 import SparkMD5 from "spark-md5";
+import {
+  DEFAULT_FRAMES_PER_SECOND,
+  WSC_FRAMES_PER_SECOND,
+} from "shared/lib/compiler/frames";
 import { eventHasArg } from "lib/helpers/eventSystem";
 import compileImages from "./compileImages";
 import compileSceneTilemaps from "./compileSceneTilemaps";
@@ -1408,6 +1412,9 @@ const compile = async (
     progress = (_msg: string) => {},
     warnings = (_msg: string) => {},
     wsc = false,
+    framesPerSecond = wsc
+      ? WSC_FRAMES_PER_SECOND
+      : DEFAULT_FRAMES_PER_SECOND,
   }: {
     projectRoot: string;
     scriptEventHandlers: ScriptEventHandlers;
@@ -1417,6 +1424,7 @@ const compile = async (
     progress: (_msg: string) => void;
     warnings: (_msg: string) => void;
     wsc?: boolean;
+    framesPerSecond?: number;
   },
 ): Promise<{
   files: Record<string, string>;
@@ -1694,6 +1702,7 @@ const compile = async (
           palettes: projectData.palettes,
           settings: projectData.settings,
           wsc,
+          framesPerSecond,
           variablesLookup,
           variableAliasLookup,
           constantsLookup,
@@ -2173,6 +2182,7 @@ const compile = async (
         scene,
         sceneIndex,
         precompiled.usedSprites,
+        framesPerSecond,
       );
     }
   });
@@ -2183,6 +2193,7 @@ const compile = async (
     output[`${projectiles.symbol}.c`] = compileGlobalProjectiles(
       projectiles,
       precompiled.usedSprites,
+      framesPerSecond,
     );
   });
 

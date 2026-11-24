@@ -100,7 +100,7 @@ const compile = (input, helpers) => {
     frames = typeof input.frames === "number" ? input.frames : 30;
   } else {
     const seconds = typeof input.time === "number" ? input.time : 0.5;
-    frames = Math.ceil(seconds * 60);
+    frames = Math.ceil(seconds * (helpers.framesPerSecond ?? 60));
   }
 
   const shakeDirection = input.shakeDirection;

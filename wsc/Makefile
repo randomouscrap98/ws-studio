@@ -95,7 +95,7 @@ vertical-switch: wsrun
 	$(PYTHON) $(WSC_DIR)tools/vertical_switch.py
 
 test: wsrun
-	cd $(WSC_DIR) && $(PYTHON) tests/run.py
+	cd $(WSC_DIR) && WSC_FPS=60 $(PYTHON) tests/run.py
 
 test-negative: wsrun
 	cd $(WSC_DIR) && $(PYTHON) tests/run.py --expect-fail tests/_negative/*

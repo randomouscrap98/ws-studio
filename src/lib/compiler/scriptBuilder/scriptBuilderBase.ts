@@ -4,6 +4,10 @@ import tokenize from "shared/lib/rpn/tokenizer";
 import shuntingYard from "shared/lib/rpn/shuntingYard";
 import { defaultProjectSettings } from "consts";
 import { lexText, Token } from "shared/lib/compiler/lexText";
+import {
+  DEFAULT_FRAMES_PER_SECOND,
+  WSC_FRAMES_PER_SECOND,
+} from "shared/lib/compiler/frames";
 import { encodeString } from "shared/lib/helpers/fonts";
 import {
   PrecompiledValueFetch,
@@ -165,6 +169,9 @@ abstract class ScriptBuilderBase {
       compiledAssetsCache: options.compiledAssetsCache ?? {},
       disabledSceneTypeIds: options.disabledSceneTypeIds || [],
       wsc: options.wsc ?? false,
+      framesPerSecond:
+        options.framesPerSecond ??
+        (options.wsc ? WSC_FRAMES_PER_SECOND : DEFAULT_FRAMES_PER_SECOND),
       compileEvents: options.compileEvents || ((_self, _e) => {}),
       warnings: options.warnings || (() => {}),
       settings: options.settings || defaultProjectSettings,
@@ -1877,7 +1884,10 @@ abstract class ScriptBuilderBase {
     let waitArgsRef = "";
     let lastWait = -1;
     // Split into chunks where wait frames code is found
-    const chunks = chunkTextOnWaitCodes(inputText);
+    const chunks = chunkTextOnWaitCodes(
+      inputText,
+      this.options.framesPerSecond,
+    );
 
     for (let i = 0; i < chunks.length; i++) {
       const chunk = chunks[i];
@@ -2046,7 +2056,7 @@ abstract class ScriptBuilderBase {
       return;
     }
 
-    const textTokens = lexText(inputText);
+    const textTokens = lexText(inputText, this.options.framesPerSecond);
 
     let text = "";
     const indirectVars: { arg: string; local: string }[] = [];

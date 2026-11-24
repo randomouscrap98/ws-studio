@@ -1,5 +1,6 @@
 import { fromSigned8Bit } from "shared/lib/helpers/8bit";
 import { ensureNumber } from "shared/types";
+import { DEFAULT_FRAMES_PER_SECOND } from "shared/lib/compiler/frames";
 
 const CONTROL_CODE_END = 16;
 
@@ -62,7 +63,10 @@ export type Token =
       frames: number;
     };
 
-export const lexText = (inputText: string): Token[] => {
+export const lexText = (
+  inputText: string,
+  framesPerSecond = DEFAULT_FRAMES_PER_SECOND,
+): Token[] => {
   const tokens: Token[] = [];
 
   for (let i = 0; i < inputText.length; i++) {
@@ -361,7 +365,8 @@ export const lexText = (inputText: string): Token[] => {
       i += timeString.length + 4;
       const units = inputText[i - 1] === "s" ? "time" : "frames";
       const time = ensureNumber(parseInt(timeString, 10), 30);
-      const frames = units === "time" ? time * 60 : time;
+      const frames =
+        units === "time" ? time * framesPerSecond : time;
       tokens.push({
         type: "wait",
         time,

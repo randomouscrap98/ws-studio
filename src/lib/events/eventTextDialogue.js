@@ -474,7 +474,7 @@ const compile = (input, helpers) => {
   } else {
     const seconds =
       typeof input.closeDelayTime === "number" ? input.closeDelayTime : 0.5;
-    closeDelayFrames = Math.ceil(seconds * 60);
+    closeDelayFrames = Math.ceil(seconds * (helpers.framesPerSecond ?? 60));
   }
   textDialogue(
     input.text || " ",

@@ -1,0 +1,41 @@
+{
+  "rom": "build/product/tests/frame-rate-75/output.wsc",
+  "elf": "build/product/tests/frame-rate-75/build/product.elf",
+  "build": "tests/frame-rate-75",
+  "sequence": [
+    {
+      "frames": 74,
+      "marker": {
+        "symbol": "script_memory",
+        "size": 2,
+        "equals": "0x0001",
+        "timeout": 600
+      },
+      "ram": [
+        {
+          "symbol": "script_memory",
+          "offset": 2,
+          "size": 2,
+          "equals": "0x0000"
+        }
+      ]
+    },
+    {
+      "frames": 76,
+      "marker": {
+        "symbol": "script_memory",
+        "size": 2,
+        "equals": "0x0001",
+        "timeout": 600
+      },
+      "ram": [
+        {
+          "symbol": "script_memory",
+          "offset": 2,
+          "size": 2,
+          "equals": "0x0001"
+        }
+      ]
+    }
+  ]
+}

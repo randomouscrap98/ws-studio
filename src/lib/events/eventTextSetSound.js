@@ -102,8 +102,8 @@ const compile = (input, helpers) => {
     textSetSound,
     textRemoveSound,
   } = helpers;
-  let seconds = typeof input.duration === "number" ? input.duration : 0.5;
-  let frames = Math.floor(seconds * 60);
+  const seconds = typeof input.duration === "number" ? input.duration : 0.5;
+  const frames = Math.floor(seconds * (helpers.framesPerSecond ?? 60));
 
   if (input.type === "none" || !input.type) {
     textRemoveSound();

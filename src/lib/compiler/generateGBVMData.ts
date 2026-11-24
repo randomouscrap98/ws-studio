@@ -31,6 +31,7 @@ import { VariableMapData } from "./compileData";
 import { GlobalProjectiles } from "./scriptBuilder/types";
 import { pxToSubpx, tileToPx, tileToSubpx } from "shared/lib/helpers/subpixels";
 import { rgb8ToWscCgb5 } from "shared/lib/helpers/wscColor";
+import { DEFAULT_FRAMES_PER_SECOND } from "shared/lib/compiler/frames";
 
 export interface PrecompiledBackground {
   id: string;
@@ -808,6 +809,7 @@ export const compileSceneProjectiles = (
   scene: PrecompiledScene,
   sceneIndex: number,
   sprites: PrecompiledSprite[],
+  framesPerSecond = DEFAULT_FRAMES_PER_SECOND,
 ) =>
   toStructArrayDataFile(
     PROJECTILE_TYPE,
@@ -826,7 +828,7 @@ export const compileSceneProjectiles = (
           __comment: `Projectile ${projectileIndex}`,
           sprite: toFarPtr(sprite.symbol),
           move_speed: pxToSubpx(projectile.speed),
-          life_time: Math.round(projectile.lifeTime * 60),
+          life_time: Math.round(projectile.lifeTime * framesPerSecond),
           collision_group: toASMCollisionGroup(projectile.collisionGroup),
           collision_mask: toASMCollisionMask(projectile.collisionMask),
           strong: !projectile.destroyOnHit,
@@ -861,6 +863,7 @@ export const compileSceneProjectilesHeader = (
 export const compileGlobalProjectiles = (
   projectiles: GlobalProjectiles,
   sprites: PrecompiledSprite[],
+  framesPerSecond = DEFAULT_FRAMES_PER_SECOND,
 ) =>
   toStructArrayDataFile(
     PROJECTILE_TYPE,
@@ -879,7 +882,7 @@ export const compileGlobalProjectiles = (
           __comment: `Projectile ${projectileIndex}`,
           sprite: toFarPtr(sprite.symbol),
           move_speed: pxToSubpx(projectile.speed),
-          life_time: Math.round(projectile.lifeTime * 60),
+          life_time: Math.round(projectile.lifeTime * framesPerSecond),
           collision_group: toASMCollisionGroup(projectile.collisionGroup),
           collision_mask: toASMCollisionMask(projectile.collisionMask),
           strong: !projectile.destroyOnHit,

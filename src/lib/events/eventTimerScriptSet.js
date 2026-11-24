@@ -100,8 +100,8 @@ const compile = (input, helpers) => {
   if (input.units === "frames") {
     frames = typeof input.frames === "number" ? input.frames : 30;
   } else {
-    let duration = typeof input.duration === "number" ? input.duration : 10.0;
-    frames = Math.ceil(duration * 60);
+    const duration = typeof input.duration === "number" ? input.duration : 10.0;
+    frames = Math.ceil(duration * (helpers.framesPerSecond ?? 60));
   }
   timerScriptSet(frames, input.script, event.symbol, input.timer);
 };

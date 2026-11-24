@@ -115,8 +115,8 @@ const compile = (input, helpers) => {
     waitScriptValue,
   } = helpers;
   let priority = input.priority || "medium";
-  let seconds = typeof input.duration === "number" ? input.duration : 0.5;
-  let frames = seconds * 60;
+  const seconds = typeof input.duration === "number" ? input.duration : 0.5;
+  const frames = seconds * (helpers.framesPerSecond ?? 60);
   let shouldWait = input.wait;
 
   if (input.type === "beep" || !input.type) {

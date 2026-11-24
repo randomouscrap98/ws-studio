@@ -23,6 +23,7 @@ export type BuildWorkerData = {
   make: boolean;
   debugEnabled?: boolean;
   wsc?: boolean;
+  framesPerSecond?: number;
   l10nData: L10NLookup;
 };
 
@@ -58,6 +59,7 @@ export const buildProject = async ({
   make,
   debugEnabled,
   wsc = true,
+  framesPerSecond,
   l10nData,
 }: BuildWorkerData): Promise<BuildWorkerResult> => {
   let artifacts: BuildArtifacts;
@@ -71,6 +73,7 @@ export const buildProject = async ({
       tmpPath,
       debugEnabled,
       wsc,
+      framesPerSecond,
       progress,
       warnings,
     });

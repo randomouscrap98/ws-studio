@@ -14,6 +14,7 @@ import { exportWebBuild } from "lib/compiler/webBuild";
 import { collectBuildUsage } from "lib/compiler/buildUsage";
 import formatBuildUsageReport from "shared/lib/compiler/formatBuildUsageReport";
 import { assertWscPrerequisites, buildWsc } from "./buildWsc";
+import { WSC_FRAMES_PER_SECOND } from "shared/lib/compiler/frames";
 
 declare const VERSION: string;
 
@@ -23,6 +24,7 @@ type CLIOptions = {
   onlyData?: boolean;
   usage?: boolean;
   verbose?: boolean;
+  fps?: number;
 };
 
 const buildTypeForCommand = (command: Command): BuildType => {
@@ -60,7 +62,12 @@ const main = async (
   const tmpBuildDir = Path.join(tmpPath, "_gbsbuild");
   const outputRoot = tmpBuildDir;
 
-  const { onlyData, usage, verbose } = program.opts<CLIOptions>();
+  const { onlyData, usage, verbose, fps = WSC_FRAMES_PER_SECOND } =
+    program.opts<CLIOptions>();
+
+  if (!Number.isFinite(fps) || fps <= 0) {
+    throw new Error(`invalid frames per second: ${fps}`);
+  }
 
   const progress = (message: string) => {
     if (verbose) {
@@ -93,6 +100,7 @@ const main = async (
     romFilename,
     debugEnabled: false,
     wsc: true, // every build in this fork targets the WSC
+    framesPerSecond: fps,
     make:
       (command !== "export" && command !== "make:wsc") || Boolean(usage),
     progress,
@@ -204,5 +212,10 @@ program
 program.option("-d, --onlyData", "Only replace data folder in destination");
 program.option("-u, --usage", "Print ROM usage report");
 program.option("-v, --verbose", "Verbose output");
+program.option(
+  "--fps <framesPerSecond>",
+  "Frames per second used to convert event seconds to frames (default 75.47)",
+  Number,
+);
 
 program.parse(process.argv);

@@ -172,6 +172,7 @@ export interface ScriptBuilderOptions<
   compiledAssetsCache: Record<string, string>;
   disabledSceneTypeIds: string[];
   wsc: boolean;
+  framesPerSecond: number;
   warnings: (msg: string) => void;
   compileEvents: (self: TBuilder, events: ScriptEvent[]) => void;
 }

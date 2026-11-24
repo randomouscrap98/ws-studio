@@ -34,7 +34,7 @@ mkdir -p "$dest" "$tmp"
 TMPDIR="$tmp" \
 ELECTRON_OVERRIDE_DIST_PATH="$repo/node_modules/electron/dist" \
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
-    node "$cli" --verbose export "$template" "$dest"
+    node "$cli" --verbose --fps 60 export "$template" "$dest"
 
 file_count="$(find "$dest" -type f | wc -l | tr -d ' ')"
 byte_count="$(find "$dest" -type f -exec cat {} + | wc -c | tr -d ' ')"
