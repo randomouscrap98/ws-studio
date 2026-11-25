@@ -70,8 +70,9 @@ def build_suites(jobs):
          count_pass("vertical-visual")),
         ("vertical-switch", make("vertical-switch", jobs=jobs), ROOT,
          count_pass("vertical-switch")),
-        ("gb-mode", make("gb-mode", jobs=jobs), ROOT,
-         count_pass("gb-mode")),
+        ("gb-mode", make("gb-mode", jobs=jobs), ROOT, count_pass("gb-mode")),
+        ("reproducible", make("reproducible", jobs=jobs), ROOT,
+         count_pass("reproducible")),
     ]
 
 

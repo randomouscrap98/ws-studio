@@ -2315,12 +2315,17 @@ const compile = async (
   });
 
   /* Screen mode is presentation-only; keeping it out of the save signature
-   * leaves projects that do not use it byte-identical to earlier builds. */
+   * leaves projects that do not use it byte-identical to earlier builds.
+   * `_v` is a load-time Date.now() stamp on resources, not content: hashing
+   * it made every fresh build's signature (and ROM) differ. */
   output[`game_signature.c`] = compileSaveSignature(
-    JSON.stringify({
-      ...projectData,
-      settings: omit(projectData.settings, "screenMode"),
-    }),
+    JSON.stringify(
+      {
+        ...projectData,
+        settings: omit(projectData.settings, "screenMode"),
+      },
+      (key, value) => (key === "_v" ? undefined : value),
+    ),
   );
 
   return {

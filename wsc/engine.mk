@@ -14,6 +14,15 @@ WONDERFUL_TOOLCHAIN ?= /opt/wonderful
 TARGET = wswan/medium
 include $(WONDERFUL_TOOLCHAIN)/target/$(TARGET)/makedefs.mk
 
+# wf-wswantool sorts the ROM layout entries with table.sort(); Lua 5.4 picks a
+# randomised sort pivot, so entries the comparator leaves equal moved between
+# runs. The fork ships a patched wswantool with a total tie-break (see
+# wsc/toolchain/wswantool-patch). wf-lua reads WF_LUA_PATH, where `!` is
+# relative to the wf-lua binary; the stock entries after the patch keep every
+# other Wonderful module working.
+WSWANTOOL_PATCH_LUA := $(WSC_DIR)toolchain/wswantool-patch/lua
+export WF_LUA_PATH := $(WSWANTOOL_PATCH_LUA)/?.lua;!/../local/lib/lua/5.4/?.lua;!/../local/lib/lua/5.4/?/init.lua;!/../lib/lua/5.4/?.lua;!/../lib/lua/5.4/?/init.lua;./?.lua;./?/init.lua
+
 ROOT_DIR	:= $(WSC_DIR)..
 GBVM_DIR	:= $(ROOT_DIR)/appData/engine/gbvm
 GBVM_CORE	:= $(GBVM_DIR)/src/core
