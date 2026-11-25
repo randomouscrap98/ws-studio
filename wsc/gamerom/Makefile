@@ -38,6 +38,9 @@ C38_TEST_SCRIPTS	:= $(CURDIR)/src/script_c38_dialogue.s \
 			   $(CURDIR)/src/script_c38_choice.s \
 			   $(CURDIR)/src/script_c38_menu.s \
 			   $(CURDIR)/src/script_c38_cost.s
+C46_TEST_SCRIPTS	:= $(CURDIR)/src/script_c46_rpn_zero.s \
+			   $(CURDIR)/src/script_c46_stack_a.s \
+			   $(CURDIR)/src/script_c46_stack_b.s
 C18_GEN		:= $(WSC_DIR)/tools/gen_c18_tiles.py
 C18_DATA_DIR	:= $(GEN_DIR)/c18
 C18_DATA_C	:= $(C18_DATA_DIR)/c18_bg_data.c
@@ -94,7 +97,8 @@ ENGINE_SOURCES	:= $(WSC_ENGINE_SOURCES) \
 		   $(CURDIR)/src/c17_test_scene.c \
 		   $(CURDIR)/src/c18_test_scene.c \
 		   $(CURDIR)/src/c35_test_scene.c \
-		   $(CURDIR)/src/c38_test_scene.c
+		   $(CURDIR)/src/c38_test_scene.c \
+		   $(CURDIR)/src/c46_test_scene.c
 ifeq ($(CAPACITY_FILLER),1)
 CFLAGS		+= -DWSC_CAPACITY_TEST
 ENGINE_SOURCES	+= $(CURDIR)/src/capacity_filler.c
@@ -108,9 +112,10 @@ C18_DATA_OBJ	:= $(OBJDIR)/engine/c18_bg_data.o
 BOOTSTRAP_OBJ	:= $(OBJDIR)/bootstrap.o
 STATES_OBJ	:= $(OBJDIR)/states.o
 S2C_OBJ		:= $(OBJDIR)/$(S2C_NAME).o
+MASK_STUBS_OBJ	:= $(OBJDIR)/mask_stubs.o
 
 COMMON_OBJS	:= $(ENGINE_OBJS) $(STATE_PLATFORM_OBJ) $(DATA_OBJS) $(STATES_OBJ) $(S2C_OBJ) \
-		   $(C18_DATA_OBJ)
+		   $(C18_DATA_OBJ) $(MASK_STUBS_OBJ)
 
 .PHONY: all all-rom clean usage usage-rom export-data iram-check
 
@@ -163,7 +168,7 @@ $(EXPORT_READY): $(COMPILER_DEPS) $(PROJECT_DEPS) $(ENGINE_DEPS)
 $(S2C_H) $(S2C_C): $(EXPORT_SCRIPTS) $(C13_TEST_SCRIPT) $(C14_TEST_SCRIPT) \
 		$(C15_TEST_SCRIPTS) $(C16_TEST_SCRIPT) $(C17_TEST_SCRIPT) \
 		$(C18_TEST_SCRIPTS) $(C35_TEST_SCRIPTS) $(C38_TEST_SCRIPTS) \
-		$(LAYOUT_PAD_SCRIPT) \
+		$(C46_TEST_SCRIPTS) $(LAYOUT_PAD_SCRIPT) \
 		$(WSC_DIR)/tools/s2c.py $(EXPORT_READY) \
 		$(GBVM_INCLUDE)/vm.i $(GBVM_INCLUDE)/macro.i
 	@echo "  S2C     $(S2C_DIR)"
@@ -174,7 +179,8 @@ $(S2C_H) $(S2C_C): $(EXPORT_SCRIPTS) $(C13_TEST_SCRIPT) $(C14_TEST_SCRIPT) \
 		$$(find $(EXPORT_DIR)/src/data -name '*.s' | sort) \
 		$(C13_TEST_SCRIPT) $(C14_TEST_SCRIPT) $(C15_TEST_SCRIPTS) \
 		$(C16_TEST_SCRIPT) $(C17_TEST_SCRIPT) $(C18_TEST_SCRIPTS) \
-		$(C35_TEST_SCRIPTS) $(C38_TEST_SCRIPTS) $(LAYOUT_PAD_SCRIPT)
+		$(C35_TEST_SCRIPTS) $(C38_TEST_SCRIPTS) $(C46_TEST_SCRIPTS) \
+		$(LAYOUT_PAD_SCRIPT)
 
 $(D2C_STAMP): $(WSC_DIR)/tools/d2c.py $(C18_GEN) $(S2C_H) $(S2C_C) $(EXPORT_DEPS)
 	@echo "  D2C     $(GEN_DIR)"
@@ -227,6 +233,12 @@ $(OBJDIR)/data/%.o: $(GEN_DIR)/data/%.c $(D2C_STAMP)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 
 $(STATES_OBJ): $(GEN_DIR)/states.c $(D2C_STAMP)
+	@echo "  CC      $<"
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+# Classic sound-effect mute masks referenced by this project's scripts.
+$(MASK_STUBS_OBJ): $(GEN_DIR)/mask_stubs.c $(D2C_STAMP)
 	@echo "  CC      $<"
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<

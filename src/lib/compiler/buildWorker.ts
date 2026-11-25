@@ -8,6 +8,7 @@ import { validateEjectedBuild } from "./validate/validateEjectedBuild";
 import makeBuild, { cancelBuildCommandsInProgress } from "./makeBuild";
 import { EngineSchema } from "lib/project/loadEngineSchema";
 import { createBuildManifest, resolveBuildSources } from "./buildManifest";
+import { warnWscIgnoresEjectedEngine } from "./ejectedEngineWarning";
 import type { BuildArtifacts, BuildWorkerResult } from "./buildResult";
 
 export type BuildType = "rom" | "web" | "pocket";
@@ -65,6 +66,9 @@ export const buildProject = async ({
   let artifacts: BuildArtifacts;
   try {
     setL10NData(l10nData);
+    if (make) {
+      warnWscIgnoresEjectedEngine(projectRoot, warnings);
+    }
     const scriptEventHandlers = await loadAllScriptEventHandlers(projectRoot);
     const compiledData = await compileData(project, {
       projectRoot,

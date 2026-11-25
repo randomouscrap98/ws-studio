@@ -31,6 +31,8 @@ enum {
     BOOT_SCENE_C38_CHOICE,
     BOOT_SCENE_C38_MENU,
     BOOT_SCENE_C38_COST,
+    BOOT_SCENE_C46_RPN_ZERO,
+    BOOT_SCENE_C46_STACK,
     BOOT_SCENE_COUNT
 };
 
@@ -49,5 +51,8 @@ extern const __far struct scene_t scene_c38_dialogue;
 extern const __far struct scene_t scene_c38_choice;
 extern const __far struct scene_t scene_c38_menu;
 extern const __far struct scene_t scene_c38_cost;
+extern const __far struct scene_t scene_c46_rpn_zero;
+extern const __far struct scene_t scene_c46_stack_a;
+extern const __far struct scene_t scene_c46_stack_b;
 
 #endif

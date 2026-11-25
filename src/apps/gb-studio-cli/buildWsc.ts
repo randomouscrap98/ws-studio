@@ -4,6 +4,7 @@ import Path from "path";
 import { spawnSync } from "child_process";
 import { main as runS2C } from "../../lib/compiler/wsc/s2c";
 import { convert as convertD2C } from "../../lib/compiler/wsc/d2c";
+import { warnWscIgnoresEjectedEngine } from "../../lib/compiler/ejectedEngineWarning";
 
 const DEFAULT_TOOLCHAIN = "/opt/wonderful";
 const CONVERTER_STATES = "topdown,platform,shmup,pointnclick,adventure";
@@ -108,6 +109,7 @@ export const buildWsc = async ({
 }: WscBuildOptions) => {
   const toolchain = assertWscPrerequisites();
   const repoRoot = findRepoRoot(__dirname);
+  warnWscIgnoresEjectedEngine(projectRoot, (message) => console.warn(message));
   const productDir = Path.join(repoRoot, "wsc", "product");
 
   if (!fs.existsSync(Path.join(exportDir, "src", "data"))) {

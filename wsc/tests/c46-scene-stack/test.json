@@ -1,0 +1,21 @@
+{
+  "rom": "gamerom/gamerom.wsc",
+  "elf": "gamerom/build/gamerom.elf",
+  "build": "gamerom",
+  "frames": 120,
+  "ram": [
+    {
+      "symbol": "script_memory",
+      "size": 2,
+      "offset": 18,
+      "equals": "0x0001"
+    }
+  ],
+  "boot": "c46-stack",
+  "marker": {
+    "symbol": "wsc_test_marker",
+    "size": 1,
+    "equals": "0x02",
+    "timeout": 600
+  }
+}

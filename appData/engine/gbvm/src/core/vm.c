@@ -424,8 +424,8 @@ void vm_rpn(DUMMY0_t dummy0, DUMMY1_t dummy1, SCRIPT_CTX * THIS) OLDCALL NONBANK
                 case VM_OP_ADD   : *A = *A + *B; break;
                 case VM_OP_SUB   : *A = *A - *B; break;
                 case VM_OP_MUL   : *A = *A * *B; break;
-                case VM_OP_DIV   : *A = *A / *B; break;
-                case VM_OP_MOD   : *A = *A % *B; break;
+                case VM_OP_DIV   : *A = (*B == 0) ? 0 : *A / *B; break;
+                case VM_OP_MOD   : *A = (*B == 0) ? 0 : *A % *B; break;
                 // bit
                 case VM_OP_B_AND : *A = *A & *B; break;
                 case VM_OP_B_OR  : *A = *A | *B; break;

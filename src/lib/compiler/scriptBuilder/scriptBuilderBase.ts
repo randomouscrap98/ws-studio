@@ -443,8 +443,11 @@ abstract class ScriptBuilderBase {
     return actor;
   };
 
-  resolveActorId(id: ScriptBuilderVariable): ResolvedActorId {
-    const resolvedId = this._resolveActorRef(id);
+  resolveActorId(id: ScriptBuilderVariable | undefined): ResolvedActorId {
+    // Legacy actor-scoped events may omit actorId entirely. The actor field
+    // in the editor defaults to "$self$", so an absent value means the
+    // event's own actor (or the player outside an actor script).
+    const resolvedId = this._resolveActorRef(id ?? "$self$");
     if (typeof resolvedId === "number") {
       return { type: "number", value: resolvedId };
     }

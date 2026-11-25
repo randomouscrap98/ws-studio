@@ -125,6 +125,27 @@ test("Should be able to set active actor to actor by id", async () => {
   ]);
 });
 
+test("Should treat an omitted actor id as the event's own actor", async () => {
+  const { sb, output } = await createTestScriptBuilder(
+    {
+      actors: [
+        { ...dummyActorNormalized, id: "actor1" },
+        { ...dummyActorNormalized, id: "actor2" },
+      ],
+    },
+    {
+      entity: { id: "actor2", name: "Actor 2" },
+      entityType: "actor",
+    },
+  );
+  sb.actorSetActive(undefined as unknown as ScriptBuilderVariable);
+  expect(output).toEqual([
+    "        ; Actor Set Active",
+    "        VM_SET_CONST            .LOCAL_ACTOR, 2",
+    "",
+  ]);
+});
+
 test("Should be able to move actor to new location", async () => {
   const output: string[] = [];
   const scriptEventHandlers = await getTestScriptHandlers();

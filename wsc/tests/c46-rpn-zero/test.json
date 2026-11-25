@@ -1,0 +1,27 @@
+{
+  "rom": "gamerom/gamerom.wsc",
+  "elf": "gamerom/build/gamerom.elf",
+  "build": "gamerom",
+  "frames": 60,
+  "ram": [
+    {
+      "symbol": "script_memory",
+      "size": 2,
+      "offset": 0,
+      "equals": "0x0000"
+    },
+    {
+      "symbol": "script_memory",
+      "size": 2,
+      "offset": 2,
+      "equals": "0x0000"
+    }
+  ],
+  "boot": "c46-rpn-zero",
+  "marker": {
+    "symbol": "wsc_test_marker",
+    "size": 1,
+    "equals": "0x02",
+    "timeout": 600
+  }
+}

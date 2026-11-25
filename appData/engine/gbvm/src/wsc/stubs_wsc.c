@@ -38,13 +38,8 @@ volatile UBYTE __current_bank;
 
 /* ---- data symbols named by the script converter ---- */
 uint8_t DIV_REG[4];
-uint8_t __mute_mask_sound_gbstudio_sfx_sav_00[4];
-uint8_t __mute_mask_sound_gbstudio_sfx_sav_03[4];
-uint8_t __mute_mask_sound_gbstudio_sfx_sav_04[4];
-uint8_t __mute_mask_sound_gbstudio_sfx_sav_05[4];
-uint8_t __mute_mask_sound_gbstudio_sfx_sav_07[4];
-uint8_t __mute_mask_sound_gbstudio_sfx_sav_09[4];
-uint8_t __mute_mask_sound_legacy_0[4];
+/* The __mute_mask_* sound-effect masks are generated from the project's
+ * script RAM symbols into mask_stubs.c; there is no fixed list here. */
 
 /* absolute.c stores this at a fixed GB WRAM address; on WSC it is ordinary
  * RAM used by palette.c and the (stubbed) fade code. */

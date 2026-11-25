@@ -56,6 +56,8 @@ static const struct boot_entry __far boot_table[BOOT_SCENE_COUNT] = {
     { &scene_c38_choice, 1536, 2560 },
     { &scene_c38_menu, 1536, 2560 },
     { &scene_c38_cost, 1536, 2560 },
+    { &scene_c46_rpn_zero, 1536, 2560 },
+    { &scene_c46_stack_a, 1536, 2560 },
 };
 
 /* Called by the generated bootstrap before the first scene is loaded. */

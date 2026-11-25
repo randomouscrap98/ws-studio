@@ -45,6 +45,8 @@ BOOT_SCENES = {
     "c38-choice": 23,
     "c38-menu": 24,
     "c38-cost": 25,
+    "c46-rpn-zero": 26,
+    "c46-stack": 27,
 }
 
 # Sections that wf-wswantool places in IRAM, which is what wsrun's system-RAM

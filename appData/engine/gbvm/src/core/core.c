@@ -142,14 +142,23 @@ void process_VM(void) {
                         // load scene
                         far_ptr_t scene;
 #ifdef __ia16__
-                        // The script converter replaces far-data operands
-                        // with a 16-bit vm_far_data[] index.  A scene change
-                        // carries one bank byte (always 0 on WSC) and that
-                        // index, not the GB's inline far pointer.
-                        scene.bank = 0;
-                        scene.ptr = (const void FAR *)vm_far_data_ptr(
-                            0, ReadBankedUWORD(vm_exception_params_offset + 1,
-                                               vm_exception_params_bank));
+                        if (vm_exception_params_length == sizeof(far_ptr_t)) {
+                            /* vm_scene_pop()/vm_scene_pop_all() pass the
+                             * scene_stack entry itself, which is a native
+                             * far pointer rather than the script's inline
+                             * { bank, vm_far_data index } operand. */
+                            ReadBankedFarPtr(&scene, vm_exception_params_offset,
+                                             vm_exception_params_bank);
+                        } else {
+                            /* The script converter replaces far-data operands
+                             * with a 16-bit vm_far_data[] index.  A scene change
+                             * carries one bank byte (always 0 on WSC) and that
+                             * index, not the GB's inline far pointer. */
+                            scene.bank = 0;
+                            scene.ptr = (const void FAR *)vm_far_data_ptr(
+                                0, ReadBankedUWORD(vm_exception_params_offset + 1,
+                                                   vm_exception_params_bank));
+                        }
 #else
                         ReadBankedFarPtr(&scene, vm_exception_params_offset, vm_exception_params_bank);
 #endif

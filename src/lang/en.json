@@ -2154,6 +2154,7 @@
   "WARNING_BACKGROUND_LOGO_REUSED": "Background is already used in a Logo scene (\"{name}\") and it may not display correctly. Consider choosing a different background.",
   "WARNING_MUSIC_TOO_LARGE": "Music track {filename} is too large to fit in memory ({bytes} bytes when maximum is {maxBytes}). Consider reducing the number of patterns in the file.",
   "WARNING_ENGINE_OUT_OF_DATE": "Ejected engine is out of date (found \"{ejectedEngineVersion}\" when latest is \"{expectedEngineVersion}\").\nYou may encounter issues if you don't eject your engine again.",
+  "WARNING_WSC_IGNORES_EJECTED_ENGINE": "This project contains an ejected GB engine in assets/engine. The WonderSwan build uses only its own ported engine and ignores these ejected files that differ from the stock engine:\n{files}",
   "WARNING_MISSING_UPDATES": "Missing updates",
   "WARNING_MODIFIED_FILES": "Modified files",
   "WARNING_TOO_MANY_ONSCREEN_ACTORS": "Too many actors may be onscreen at once around \"{actorName}\"",
