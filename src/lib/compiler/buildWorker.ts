@@ -9,6 +9,11 @@ import makeBuild, { cancelBuildCommandsInProgress } from "./makeBuild";
 import { EngineSchema } from "lib/project/loadEngineSchema";
 import { createBuildManifest, resolveBuildSources } from "./buildManifest";
 import { warnWscIgnoresEjectedEngine } from "./ejectedEngineWarning";
+import {
+  buildWsc,
+  cancelWscBuild,
+  checkWscPrerequisites,
+} from "./wsc/buildWsc";
 import type { BuildArtifacts, BuildWorkerResult } from "./buildResult";
 
 export type BuildType = "rom" | "web" | "pocket";
@@ -25,6 +30,18 @@ export type BuildWorkerData = {
   debugEnabled?: boolean;
   wsc?: boolean;
   framesPerSecond?: number;
+  /**
+   * Build a WonderSwan Color ROM with the shared product build instead of
+   * the GB make step (`make` is ignored when this is set).
+   */
+  wscBuild?: {
+    /** The .gbsproj file; names the per-project build state directory. */
+    projectFile: string;
+    /** Resolved Wonderful install root. */
+    toolchainRoot: string;
+    /** Destination .wsc path. */
+    romPath: string;
+  };
   l10nData: L10NLookup;
 };
 
@@ -61,12 +78,15 @@ export const buildProject = async ({
   debugEnabled,
   wsc = true,
   framesPerSecond,
+  wscBuild,
   l10nData,
 }: BuildWorkerData): Promise<BuildWorkerResult> => {
   let artifacts: BuildArtifacts;
   try {
     setL10NData(l10nData);
-    if (make) {
+    if (wscBuild) {
+      checkWscPrerequisites(wscBuild.toolchainRoot, warnings);
+    } else if (make) {
       warnWscIgnoresEjectedEngine(projectRoot, warnings);
     }
     const scriptEventHandlers = await loadAllScriptEventHandlers(projectRoot);
@@ -115,7 +135,26 @@ export const buildProject = async ({
     };
   }
 
-  if (make) {
+  if (wscBuild) {
+    try {
+      await buildWsc({
+        exportDir: outputRoot,
+        projectRoot,
+        projectFile: wscBuild.projectFile,
+        destination: wscBuild.romPath,
+        toolchainRoot: wscBuild.toolchainRoot,
+        progress,
+        warnings,
+      });
+    } catch (error) {
+      return {
+        status: "failed",
+        stage: "make",
+        error: error instanceof Error ? error.toString() : String(error),
+        ...artifacts,
+      };
+    }
+  } else if (make) {
     try {
       await makeBuild({
         buildRoot: outputRoot,
@@ -176,7 +215,7 @@ const run = async () => {
 
 parentPort?.on("message", async (message: { action: string }) => {
   if (message.action === "terminate") {
-    await cancelBuildCommandsInProgress();
+    await Promise.all([cancelBuildCommandsInProgress(), cancelWscBuild()]);
     process.exit(1);
   }
 });

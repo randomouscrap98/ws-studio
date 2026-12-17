@@ -47,7 +47,8 @@ import type {
 import buildProject, {
   cancelCompileStepsInProgress,
 } from "lib/compiler/buildProject";
-import { collectBuildUsage } from "lib/compiler/buildUsage";
+import { collectBuildUsage, UsageData } from "lib/compiler/buildUsage";
+import { resolveToolchainRoot } from "lib/compiler/wsc/toolchain";
 import {
   ejectDefaultWebTemplate,
   listProjectWebTemplates,
@@ -1583,20 +1584,40 @@ ipcMain.handle(
       project.settings.romFilename,
       project.metadata.name,
     );
-    const romFilename = getROMFilename(
-      project.settings.romFilename,
-      project.metadata.name,
-      colorOnly,
-      buildType,
-    );
+    // A ROM build targets the WonderSwan Color through the shared product
+    // build; web (Play) and Pocket still use the GB path.
+    const wscRom = buildType === "rom";
+    const romFilename = wscRom
+      ? `${romStem}.wsc`
+      : getROMFilename(
+          project.settings.romFilename,
+          project.metadata.name,
+          colorOnly,
+          buildType,
+        );
+    const wscBuild = wscRom
+      ? {
+          projectFile: projectPath,
+          toolchainRoot: resolveToolchainRoot({
+            setting: String((await settingsGet("wonderfulToolchainPath")) || ""),
+            env: process.env.WONDERFUL_TOOLCHAIN,
+          }).root,
+          romPath: Path.join(outputRoot, "build", "rom", romFilename),
+        }
+      : undefined;
     try {
       const buildResult = await buildProject(project, {
         ...options,
+        // The renderer's copy has scene types sorted by label for display;
+        // scene type ids follow schema order, so build from the on-disk
+        // schema like make:wsc does or the ROM differs from the CLI's.
+        engineSchema: await loadEngineSchema(projectRoot),
         projectRoot,
         outputRoot,
         romFilename,
         tmpPath,
         debugEnabled,
+        wscBuild,
         useCustomWebTemplate: exportBuild,
         progress,
         warnings,
@@ -1611,14 +1632,17 @@ ipcMain.handle(
         if (buildResult.stage === "prepare") {
           return { status, stage: buildResult.stage, error: buildResult.error };
         }
-        const usage = await collectBuildUsage({
+        // GB memory usage reads GB linker output, which a WSC build has none of.
+        const usage: UsageData = wscRom
+          ? { status: "unavailable" }
+          : await collectBuildUsage({
           manifest: buildResult.manifest,
           scriptMap: buildResult.compiledData.scriptMap,
-          mode: buildResult.stage === "make" ? "partial" : "complete",
-          tmpPath,
-          progress,
-          warnings,
-        });
+              mode: buildResult.stage === "make" ? "partial" : "complete",
+              tmpPath,
+              progress,
+              warnings,
+            });
         return {
           status,
           stage: buildResult.stage,
@@ -1650,14 +1674,16 @@ ipcMain.handle(
         );
       }
 
-      const usage = await collectBuildUsage({
-        manifest,
-        scriptMap: compiledData.scriptMap,
-        mode: "complete",
-        tmpPath,
-        progress,
-        warnings,
-      });
+      const usage: UsageData = wscRom
+        ? { status: "unavailable" }
+        : await collectBuildUsage({
+            manifest,
+            scriptMap: compiledData.scriptMap,
+            mode: "complete",
+            tmpPath,
+            progress,
+            warnings,
+          });
 
       let debuggerSymbols: DebuggerSymbols | undefined = undefined;
 

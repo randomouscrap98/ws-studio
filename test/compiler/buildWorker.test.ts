@@ -10,6 +10,7 @@ import {
   resolveBuildSources,
 } from "lib/compiler/buildManifest";
 import { buildProject } from "lib/compiler/buildWorker";
+import { buildWsc, checkWscPrerequisites } from "lib/compiler/wsc/buildWsc";
 
 jest.mock("worker_threads", () => ({
   parentPort: { postMessage: jest.fn(), on: jest.fn() },
@@ -27,6 +28,11 @@ jest.mock("lib/compiler/makeBuild", () => ({
   cancelBuildCommandsInProgress: jest.fn(),
 }));
 jest.mock("lib/compiler/buildManifest");
+jest.mock("lib/compiler/wsc/buildWsc", () => ({
+  buildWsc: jest.fn(),
+  cancelWscBuild: jest.fn(),
+  checkWscPrerequisites: jest.fn(),
+}));
 jest.mock("shared/lib/lang/l10n", () => ({
   setL10NData: jest.fn(),
 }));
@@ -49,6 +55,15 @@ const mockedCreateBuildManifest = createBuildManifest as jest.MockedFunction<
 const mockedResolveBuildSources = resolveBuildSources as jest.MockedFunction<
   typeof resolveBuildSources
 >;
+const mockedBuildWsc = buildWsc as jest.MockedFunction<typeof buildWsc>;
+const mockedCheckWscPrerequisites =
+  checkWscPrerequisites as jest.MockedFunction<typeof checkWscPrerequisites>;
+
+const wscBuild = {
+  projectFile: "/project/project.gbsproj",
+  toolchainRoot: "/opt/wonderful",
+  romPath: "/build/build/rom/game.wsc",
+};
 
 const manifest: BuildManifest = {
   buildRoot: "/build",
@@ -87,6 +102,58 @@ beforeEach(() => {
   mockedResolveBuildSources.mockResolvedValue([]);
   mockedCreateBuildManifest.mockReturnValue(manifest);
   mockedMakeBuild.mockResolvedValue(undefined);
+  mockedBuildWsc.mockResolvedValue({
+    romPath: wscBuild.romPath,
+    size: 524288,
+  });
+});
+
+test("a WSC build runs the product build on the export instead of GB make", async () => {
+  await expect(buildProject({ ...options, wscBuild })).resolves.toEqual({
+    status: "success",
+    compiledData: {},
+    manifest,
+  });
+  expect(mockedCheckWscPrerequisites).toHaveBeenCalledWith(
+    "/opt/wonderful",
+    expect.any(Function),
+  );
+  expect(mockedBuildWsc).toHaveBeenCalledWith(
+    expect.objectContaining({
+      exportDir: "/build",
+      projectRoot: "/project",
+      projectFile: "/project/project.gbsproj",
+      destination: "/build/build/rom/game.wsc",
+      toolchainRoot: "/opt/wonderful",
+    }),
+  );
+  expect(mockedMakeBuild).not.toHaveBeenCalled();
+});
+
+test("a missing toolchain fails before compiling", async () => {
+  mockedCheckWscPrerequisites.mockImplementationOnce(() => {
+    throw new Error("missing /opt/wonderful/bin/wf-wswantool");
+  });
+
+  await expect(buildProject({ ...options, wscBuild })).resolves.toEqual({
+    status: "failed",
+    stage: "prepare",
+    error: "Error: missing /opt/wonderful/bin/wf-wswantool",
+  });
+  expect(mockedCompileData).not.toHaveBeenCalled();
+  expect(mockedBuildWsc).not.toHaveBeenCalled();
+});
+
+test("WSC build failures are make-stage failures with artifacts", async () => {
+  mockedBuildWsc.mockRejectedValue(new Error("WSC build failed"));
+
+  await expect(buildProject({ ...options, wscBuild })).resolves.toEqual({
+    status: "failed",
+    stage: "make",
+    error: "Error: WSC build failed",
+    compiledData: {},
+    manifest,
+  });
 });
 
 test("returns compiled data after a successful build", async () => {

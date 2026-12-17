@@ -64,11 +64,6 @@ const buildGame =
     dispatch(consoleActions.startConsole());
 
     const project = denormalizeProject(state.project.present);
-    const engineSchema = {
-      fields: state.engine.fields,
-      sceneTypes: state.engine.sceneTypes,
-      consts: state.engine.consts,
-    };
     const selectionIds = state.editor.sceneSelectionIds;
 
     try {
@@ -92,7 +87,6 @@ const buildGame =
         },
         {
           buildType,
-          engineSchema,
           exportBuild,
           debugEnabled: shouldDebug,
         },

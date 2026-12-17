@@ -80,7 +80,6 @@ interface L10NLookup {
 
 export type BuildOptions = {
   buildType: "rom" | "web" | "pocket";
-  engineSchema: EngineSchema;
   exportBuild: boolean;
   debugEnabled?: boolean;
 };

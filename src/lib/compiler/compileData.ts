@@ -1406,6 +1406,57 @@ export const removeDisabledScenes = (
   };
 };
 
+/** Asset lists whose order is directory order (CLI) or the editor's sort. */
+const SIGNATURE_ASSET_LISTS = [
+  "avatars",
+  "backgrounds",
+  "emotes",
+  "fonts",
+  "music",
+  "sounds",
+  "sprites",
+  "tilesets",
+] as const;
+
+/**
+ * The project content the save signature hashes. Loader artefacts are left
+ * out so the editor (Redux state) and make:wsc (a fresh load) give the same
+ * signature, and so a checkout on another machine does too: `_v` load
+ * stamps, file `inode`s, font glyph `table`/`mapping` derived from the font
+ * files (the editor drops them), asset list order and object key order.
+ * Screen mode is presentation-only. Scene, script and variable order is
+ * kept: it decides ids that saves store.
+ */
+export const saveSignatureSource = (projectData: ProjectResources): string => {
+  const data: Record<string, unknown> = {
+    ...projectData,
+    settings: omit(projectData.settings, "screenMode"),
+  };
+  // Partial projects (compiler test fixtures) may lack some lists; those
+  // stay absent, as they did when the whole object was stringified.
+  for (const key of SIGNATURE_ASSET_LISTS) {
+    data[key] = projectData[key]
+      ?.slice()
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+  // The CLI's font loader adds FontMetadata (glyph table/mapping) that is
+  // not part of FontResource and not in the editor's state.
+  data.fonts = (data.fonts as Record<string, unknown>[] | undefined)?.map(
+    ({ table: _table, mapping: _mapping, ...font }) => font,
+  );
+  return JSON.stringify(data, (key, value) => {
+    if (key === "_v" || key === "inode") {
+      return undefined;
+    }
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return Object.fromEntries(
+        Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      );
+    }
+    return value;
+  });
+};
+
 const compile = async (
   rawProjectData: ProjectResources,
   {
@@ -2314,18 +2365,8 @@ const compile = async (
     screenMode: wsc ? projectData.settings.screenMode : undefined,
   });
 
-  /* Screen mode is presentation-only; keeping it out of the save signature
-   * leaves projects that do not use it byte-identical to earlier builds.
-   * `_v` is a load-time Date.now() stamp on resources, not content: hashing
-   * it made every fresh build's signature (and ROM) differ. */
   output[`game_signature.c`] = compileSaveSignature(
-    JSON.stringify(
-      {
-        ...projectData,
-        settings: omit(projectData.settings, "screenMode"),
-      },
-      (key, value) => (key === "_v" ? undefined : value),
-    ),
+    saveSignatureSource(projectData),
   );
 
   return {

@@ -51,6 +51,7 @@ const Preferences = () => {
   const [imageEditorPath, setImageEditorPath] = useState<string>("");
   const [musicEditorPath, setMusicEditorPath] = useState<string>("");
   const [emulatorPath, setEmulatorPath] = useState<string>("");
+  const [toolchainPath, setToolchainPath] = useState<string>("");
   const [zoomLevel, setZoomLevel] = useState<number>(0);
   const [trackerKeyBindings, setTrackerKeyBindings] = useState<number>(0);
   const [showTrackerKeyHelp, setShowTrackerKeyHelp] = useState(false);
@@ -63,6 +64,9 @@ const Preferences = () => {
       setImageEditorPath(await API.settings.getString("imageEditorPath", ""));
       setMusicEditorPath(await API.settings.getString("musicEditorPath", ""));
       setEmulatorPath(await API.settings.getString("emulatorPath", ""));
+      setToolchainPath(
+        await API.settings.getString("wonderfulToolchainPath", ""),
+      );
       setZoomLevel(await API.settings.app.getUIScale());
       setTrackerKeyBindings(await API.settings.app.getTrackerKeyBindings());
     }
@@ -90,6 +94,20 @@ const Preferences = () => {
     const newPath = e.currentTarget.value;
     setTmpPath(newPath);
     API.settings.set("tmpDir", newPath);
+  };
+
+  const onChangeToolchainPath = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newPath = e.currentTarget.value;
+    setToolchainPath(newPath);
+    API.settings.set("wonderfulToolchainPath", newPath);
+  };
+
+  const onSelectToolchainFolder = async () => {
+    const path = await API.dialog.chooseDirectory();
+    if (path) {
+      setToolchainPath(path);
+      API.settings.set("wonderfulToolchainPath", path);
+    }
   };
 
   const onChangeImageEditorPath = (path: string) => {
@@ -175,6 +193,22 @@ const Preferences = () => {
           <Button onClick={onRestoreDefaultTmpPath}>
             {l10n("FIELD_RESTORE_DEFAULT")}
           </Button>
+        </FormRow>
+        <FixedSpacer height={10} />
+        <FormRow>
+          <TextField
+            name="wonderfulToolchainPath"
+            label={l10n("FIELD_WONDERFUL_TOOLCHAIN_PATH")}
+            value={toolchainPath}
+            placeholder={l10n("FIELD_WONDERFUL_TOOLCHAIN_AUTO")}
+            onChange={onChangeToolchainPath}
+            additionalRight={
+              <Button onClick={onSelectToolchainFolder} type="button">
+                <DotsIcon />
+              </Button>
+            }
+            info={l10n("FIELD_WONDERFUL_TOOLCHAIN_PATH_INFO")}
+          />
         </FormRow>
 
         <FlexGrow />

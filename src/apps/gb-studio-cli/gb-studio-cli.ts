@@ -13,7 +13,11 @@ import { getROMFilename } from "shared/lib/helpers/filePaths";
 import { exportWebBuild } from "lib/compiler/webBuild";
 import { collectBuildUsage } from "lib/compiler/buildUsage";
 import formatBuildUsageReport from "shared/lib/compiler/formatBuildUsageReport";
-import { assertWscPrerequisites, buildWsc } from "./buildWsc";
+import {
+  buildWsc,
+  checkWscPrerequisites,
+} from "lib/compiler/wsc/buildWsc";
+import { resolveToolchainRoot } from "lib/compiler/wsc/toolchain";
 import { framesPerSecondForScreenMode } from "shared/lib/compiler/frames";
 
 declare const VERSION: string;
@@ -45,8 +49,11 @@ const main = async (
 ) => {
   await initElectronL10N();
 
+  const toolchainRoot = resolveToolchainRoot({
+    env: process.env.WONDERFUL_TOOLCHAIN,
+  }).root;
   if (command === "make:wsc") {
-    assertWscPrerequisites();
+    checkWscPrerequisites(toolchainRoot, console.warn);
   }
 
   // Load project file
@@ -152,6 +159,10 @@ const main = async (
       projectRoot,
       projectFile,
       destination,
+      toolchainRoot,
+      stateDir: process.env.WSC_PRODUCT_STATE,
+      progress: console.log,
+      warnings: console.warn,
     });
   } else if (command === "export") {
     if (onlyData) {

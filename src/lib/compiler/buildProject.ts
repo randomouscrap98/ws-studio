@@ -5,6 +5,7 @@ import { buildRunner } from "./buildRunner";
 import { EngineSchema } from "lib/project/loadEngineSchema";
 import { exportWebBuild } from "./webBuild";
 import type { BuildResult } from "./buildResult";
+import type { BuildWorkerData } from "./buildWorker";
 
 type BuildOptions = {
   buildType: "rom" | "web" | "pocket";
@@ -17,6 +18,7 @@ type BuildOptions = {
   debugEnabled?: boolean;
   wsc?: boolean;
   framesPerSecond?: number;
+  wscBuild?: BuildWorkerData["wscBuild"];
   useCustomWebTemplate?: boolean;
   progress: (msg: string) => void;
   warnings: (msg: string) => void;
@@ -36,6 +38,7 @@ const buildProject = async (
     debugEnabled = false,
     wsc = true,
     framesPerSecond,
+    wscBuild,
     useCustomWebTemplate = true,
     make = true,
     progress = (_msg: string) => {},
@@ -53,6 +56,7 @@ const buildProject = async (
     debugEnabled,
     wsc,
     framesPerSecond,
+    wscBuild,
     make,
     progress,
     warnings,

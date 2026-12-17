@@ -11,15 +11,12 @@ import ensureBuildTools from "./ensureBuildTools";
 import spawn, { ChildProcess } from "lib/helpers/cli/spawn";
 import l10n from "shared/lib/lang/l10n";
 import { ProjectResources } from "shared/lib/resources/types";
-import psTree from "ps-tree";
-import { promisify } from "util";
+import { killProcessTree } from "lib/helpers/cli/killProcessTree";
 import { envWith } from "lib/helpers/cli/env";
 import { readEngineVersion } from "lib/project/engine";
 import { defaultEngineMetaPath } from "consts";
 import { clearAppCacheOlderThan } from "lib/helpers/cache";
 import type { BuildManifest } from "lib/compiler/buildManifest";
-
-const psTreeAsync = promisify(psTree);
 
 type MakeOptions = {
   buildRoot: string;
@@ -243,18 +240,7 @@ export const cancelBuildCommandsInProgress = async () => {
   // Kill all spawned commands and any commands that were spawned by those
   // e.g lcc spawns sdcc, etc.
   for (const child of childSet) {
-    if (child.pid === undefined) {
-      continue;
-    }
-    const spawnedChildren = await psTreeAsync(child.pid);
-    for (const childChild of spawnedChildren) {
-      try {
-        process.kill(Number(childChild.PID));
-      } catch {}
-    }
-    try {
-      child.kill();
-    } catch {}
+    await killProcessTree(child);
   }
 };
 
