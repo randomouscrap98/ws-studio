@@ -71,7 +71,11 @@ const createFileReaderForHandler = (pluginPath: string): FileReaderFn => {
       return cached;
     }
 
-    const value = readFileSync(absPath, encoding);
+    // No encoding reads a Buffer; @types/node has no overload taking
+    // `BufferEncoding | undefined`.
+    const value = encoding
+      ? readFileSync(absPath, encoding)
+      : readFileSync(absPath);
     fileCache.set(key, value);
     return value;
   }

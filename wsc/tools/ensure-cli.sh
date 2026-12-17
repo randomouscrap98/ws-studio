@@ -36,9 +36,8 @@ ensure_cli() {
     fi
     if ((needs_build)); then
         echo "== building CLI =="
-        # The tsc type check fails on this Node/@types combination, but the
-        # CLI bundles fine with webpack. This is the same env the repo's
-        # start:cli script uses.
+        # Skip the webpack type check for speed (`npx tsc --noEmit` covers
+        # it). This is the same env the repo's start:cli script uses.
         (cd "$repo" && NO_TYPE_CHECKING=1 npm run make:cli)
     fi
 }
