@@ -7,18 +7,24 @@ import { FormField, FormRow } from "ui/form/layout/FormLayout";
 import { TextField } from "ui/form/TextField";
 import { Button } from "ui/buttons/Button";
 import { DotsIcon, HelpIcon } from "ui/icons/Icons";
-import { FixedSpacer, FlexGrow } from "ui/spacing/Spacing";
+import { FixedSpacer } from "ui/spacing/Spacing";
 import { AppSelect } from "ui/form/AppSelect";
 import { OptionLabelWithInfo, Select } from "ui/form/Select";
 import API from "renderer/lib/api";
 import l10n from "shared/lib/lang/l10n";
 import { SingleValue } from "react-select";
 import { InputGroup, InputGroupAppend } from "ui/form/InputGroup";
+import { CheckboxField } from "ui/form/CheckboxField";
 import styled from "styled-components";
 import { TrackerKeysPreview } from "components/music/tracker/keyboard/TrackerKeysPreview";
 import { RelativePortal } from "ui/layout/RelativePortal";
 import { MenuOverlay } from "ui/menu/Menu";
 import { SYSTEM_DEFAULT_APP } from "consts";
+import type {
+  DoctorCheck,
+  DoctorReport,
+  DoctorStatus,
+} from "lib/compiler/wsc/doctor";
 
 interface Options {
   value: number;
@@ -38,6 +44,63 @@ const zoomOptions: Options[] = [
   { value: 3.80178, label: `200%` },
 ];
 
+const DOCTOR_STATUS_MARKERS: Record<DoctorStatus, string> = {
+  ok: "✓",
+  warn: "!",
+  error: "✗",
+  skipped: "–",
+};
+
+const DOCTOR_STATUS_COLORS: Partial<Record<DoctorStatus, string>> = {
+  ok: "#2e9e44",
+  warn: "#d9930d",
+  error: "#d64545",
+};
+
+const DoctorCheckRow = styled.div`
+  margin-bottom: 6px;
+`;
+
+const DoctorMarker = styled.span<{ $color?: string }>`
+  color: ${(props) => props.$color ?? props.theme.colors.secondaryText};
+  font-weight: bold;
+  margin-right: 6px;
+`;
+
+const DoctorDetail = styled.div`
+  color: ${(props) => props.theme.colors.secondaryText};
+  font-size: 11px;
+  margin-left: 20px;
+  white-space: pre-wrap;
+  word-break: break-all;
+`;
+
+const DoctorOverall = styled.div`
+  font-weight: bold;
+  margin-top: 8px;
+`;
+
+const doctorStatusRow = (status: DoctorStatus, text: string, key?: string) => (
+  <DoctorCheckRow key={key}>
+    <DoctorMarker $color={DOCTOR_STATUS_COLORS[status]}>
+      {DOCTOR_STATUS_MARKERS[status]}
+    </DoctorMarker>
+    {text}
+  </DoctorCheckRow>
+);
+
+const doctorCheckRow = (check: DoctorCheck) => (
+  <DoctorCheckRow key={check.id}>
+    <DoctorMarker $color={DOCTOR_STATUS_COLORS[check.status]}>
+      {DOCTOR_STATUS_MARKERS[check.status]}
+    </DoctorMarker>
+    <strong>{check.label}:</strong> {check.message}
+    {(check.details ?? []).map((detail) => (
+      <DoctorDetail key={detail}>{detail}</DoctorDetail>
+    ))}
+  </DoctorCheckRow>
+);
+
 const StyledTrackerKeyHelpOverlay = styled.div`
   background: ${(props) => props.theme.colors.background};
   box-shadow: 0px 0px 30px 0px rgba(0, 0, 0, 0.4);
@@ -51,7 +114,12 @@ const Preferences = () => {
   const [imageEditorPath, setImageEditorPath] = useState<string>("");
   const [musicEditorPath, setMusicEditorPath] = useState<string>("");
   const [emulatorPath, setEmulatorPath] = useState<string>("");
+  const [mesenFullscreen, setMesenFullscreen] = useState<boolean>(false);
+  const [mesenDownloadStatus, setMesenDownloadStatus] = useState<string>("");
   const [toolchainPath, setToolchainPath] = useState<string>("");
+  const [doctorRunning, setDoctorRunning] = useState<boolean>(false);
+  const [doctorReport, setDoctorReport] = useState<DoctorReport>();
+  const [doctorError, setDoctorError] = useState<string>("");
   const [zoomLevel, setZoomLevel] = useState<number>(0);
   const [trackerKeyBindings, setTrackerKeyBindings] = useState<number>(0);
   const [showTrackerKeyHelp, setShowTrackerKeyHelp] = useState(false);
@@ -64,6 +132,7 @@ const Preferences = () => {
       setImageEditorPath(await API.settings.getString("imageEditorPath", ""));
       setMusicEditorPath(await API.settings.getString("musicEditorPath", ""));
       setEmulatorPath(await API.settings.getString("emulatorPath", ""));
+      setMesenFullscreen((await API.settings.get("mesenFullscreen")) === true);
       setToolchainPath(
         await API.settings.getString("wonderfulToolchainPath", ""),
       );
@@ -123,6 +192,42 @@ const Preferences = () => {
   const onChangeEmulatorPath = (path: string) => {
     setEmulatorPath(path);
     API.settings.set("emulatorPath", path);
+  };
+
+  const onChangeMesenFullscreen = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setMesenFullscreen(e.currentTarget.checked);
+    API.settings.set("mesenFullscreen", e.currentTarget.checked);
+  };
+
+  const onDownloadMesen = async () => {
+    setMesenDownloadStatus(l10n("FIELD_MESEN_DOWNLOADING"));
+    const result = await API.mesen.download();
+    if (result.status === "downloaded") {
+      setMesenDownloadStatus(`Mesen 2.1.1 downloaded to ${result.path}`);
+    } else if (result.status === "failed") {
+      setMesenDownloadStatus(`Download failed: ${result.error}`);
+    } else {
+      setMesenDownloadStatus(l10n("FIELD_MESEN_DOWNLOAD_CANCELLED"));
+    }
+  };
+
+  const onRunDoctor = async () => {
+    setDoctorRunning(true);
+    setDoctorReport(undefined);
+    setDoctorError("");
+    try {
+      setDoctorReport(await API.wsc.runDoctor());
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      setDoctorError(
+        message.replace(
+          /^Error invoking remote method '[^']+': (Error: )?/,
+          "",
+        ),
+      );
+    } finally {
+      setDoctorRunning(false);
+    }
   };
 
   const onChangeZoomLevel = (zoomLevel: number) => {
@@ -211,8 +316,6 @@ const Preferences = () => {
           />
         </FormRow>
 
-        <FlexGrow />
-
         <FormRow>
           <FormField
             name="musicEditorPath"
@@ -245,17 +348,56 @@ const Preferences = () => {
               value={emulatorPath}
               onChange={onChangeEmulatorPath}
               presetOptions={[
-                { value: "", label: l10n("FIELD_DEFAULT_WEB_TEMPLATE_BINJGB") },
+                { value: "", label: l10n("FIELD_MESEN_AUTO_DETECT") },
                 {
                   value: SYSTEM_DEFAULT_APP,
-                  label: l10n("FIELD_SYSTEM_DEFAULT_FOR_EXTENSION", {
-                    extension: ".gb/.gbc",
-                  }),
+                  label: l10n("FIELD_MESEN_AUTO_DETECT"),
                 },
               ]}
             />
           </FormField>
         </FormRow>
+        <FormRow>
+          <FormField name="mesenFullscreen">
+            <CheckboxField
+              name="mesenFullscreen"
+              label={l10n("FIELD_MESEN_FULLSCREEN")}
+              checked={mesenFullscreen}
+              onChange={onChangeMesenFullscreen}
+            />
+          </FormField>
+        </FormRow>
+        <FormRow>
+          <Button onClick={onDownloadMesen}>
+            {l10n("FIELD_DOWNLOAD_MESEN")}
+          </Button>
+          {mesenDownloadStatus && <span>{mesenDownloadStatus}</span>}
+        </FormRow>
+        <FormRow>
+          <Button onClick={onRunDoctor} disabled={doctorRunning}>
+            {doctorRunning
+              ? l10n("FIELD_DOCTOR_RUNNING")
+              : l10n("FIELD_RUN_DOCTOR")}
+          </Button>
+        </FormRow>
+        {(doctorReport || doctorError) && (
+          <div>
+            {doctorError && doctorStatusRow("error", doctorError)}
+            {doctorReport && (
+              <>
+                {doctorReport.checks.map(doctorCheckRow)}
+                <DoctorOverall>
+                  <DoctorMarker
+                    $color={DOCTOR_STATUS_COLORS[doctorReport.status]}
+                  >
+                    {DOCTOR_STATUS_MARKERS[doctorReport.status]}
+                  </DoctorMarker>
+                  {l10n("FIELD_DOCTOR_OVERALL")}: {doctorReport.status}
+                </DoctorOverall>
+              </>
+            )}
+          </div>
+        )}
         <FixedSpacer height={10} />
         <FormRow>
           <FormField name="zoomLevel" label={l10n("FIELD_UI_ELEMENTS_SCALING")}>

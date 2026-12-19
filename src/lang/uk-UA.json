@@ -2048,8 +2048,6 @@
   "MENU_PLUGIN_MANAGER": "Менеджер плагінів",
   "MENU_GLOBAL_PLUGINS": "Глобальні плагіни...",
   "MENU_PROJECT_PLUGINS": "Плагіни проєкту...",
-  "MENU_PLAY_WINDOW": "Вікно відтворення",
-  "MENU_MUTE_AUDIO": "Вимкнути звук",
   "MENU_DELETE_NOTE": "Видалити ноту",
   "MENU_DELETE_SELECTION": "Видалити вибране",
   "MENU_INPUT": "Введення",

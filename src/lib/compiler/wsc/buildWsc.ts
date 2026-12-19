@@ -113,13 +113,19 @@ export const buildWsc = async ({
   stateDir: stateDirOption,
   progress,
   warnings,
-}: WscBuildOptions): Promise<{ romPath: string; size: number }> => {
+}: WscBuildOptions): Promise<{
+  romPath: string;
+  size: number;
+  elfPath: string;
+}> => {
   const repoRoot = resolveWscRoot();
   warnWscIgnoresEjectedEngine(projectRoot, warnings);
   const productDir = Path.join(repoRoot, "wsc", "product");
 
   if (!fs.existsSync(Path.join(exportDir, "src", "data"))) {
-    return fail(`export did not produce ${Path.join(exportDir, "src", "data")}`);
+    return fail(
+      `export did not produce ${Path.join(exportDir, "src", "data")}`,
+    );
   }
 
   const digest = crypto
@@ -237,5 +243,9 @@ export const buildWsc = async ({
   progress(
     `WSC ROM written to ${destination} (${size} bytes, build ${romPath})`,
   );
-  return { romPath: destination, size };
+  return {
+    romPath: destination,
+    size,
+    elfPath: Path.join(buildDir, "product.elf"),
+  };
 };

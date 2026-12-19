@@ -1,3 +1,4 @@
+import fs from "fs";
 import { copy } from "fs-extra";
 import Path from "path";
 import os from "os";
@@ -13,11 +14,14 @@ import { getROMFilename } from "shared/lib/helpers/filePaths";
 import { exportWebBuild } from "lib/compiler/webBuild";
 import { collectBuildUsage } from "lib/compiler/buildUsage";
 import formatBuildUsageReport from "shared/lib/compiler/formatBuildUsageReport";
-import {
-  buildWsc,
-  checkWscPrerequisites,
-} from "lib/compiler/wsc/buildWsc";
+import { buildWscProject } from "lib/compiler/wsc/buildWscProject";
 import { resolveToolchainRoot } from "lib/compiler/wsc/toolchain";
+import {
+  defaultAppDataDir,
+  formatDoctorReport,
+  runDoctor,
+} from "lib/compiler/wsc/doctor";
+import { downloadMesen, resolveMesenPath } from "lib/compiler/wsc/mesen";
 import { framesPerSecondForScreenMode } from "shared/lib/compiler/frames";
 
 declare const VERSION: string;
@@ -30,6 +34,14 @@ type CLIOptions = {
   verbose?: boolean;
   fps?: number;
   screenMode?: string;
+};
+
+type DoctorOptions = {
+  toolchain?: string;
+  mesen?: string;
+  appData?: string;
+  workDir?: string;
+  downloadMesen?: boolean;
 };
 
 const buildTypeForCommand = (command: Command): BuildType => {
@@ -52,8 +64,48 @@ const main = async (
   const toolchainRoot = resolveToolchainRoot({
     env: process.env.WONDERFUL_TOOLCHAIN,
   }).root;
+
   if (command === "make:wsc") {
-    checkWscPrerequisites(toolchainRoot, console.warn);
+    const {
+      fps: fpsOption,
+      screenMode: screenModeOption,
+      usage,
+      verbose,
+    } = program.opts<CLIOptions>();
+    if (usage) {
+      throw new Error(
+        "--usage is not supported for make:wsc (it reported GB ROM usage)",
+      );
+    }
+    if (
+      screenModeOption !== undefined &&
+      screenModeOption !== "full" &&
+      screenModeOption !== "gb"
+    ) {
+      throw new Error(`invalid screen mode: ${screenModeOption}`);
+    }
+    await buildWscProject({
+      projectFile,
+      destination,
+      toolchainRoot,
+      tmpPath: os.tmpdir(),
+      stateDir: process.env.WSC_PRODUCT_STATE,
+      framesPerSecond: fpsOption,
+      screenMode: screenModeOption,
+      progress: console.log,
+      warnings: console.warn,
+      exportProgress: (message) => {
+        if (verbose) {
+          console.log(message);
+        }
+      },
+      exportWarnings: (message) => {
+        if (verbose) {
+          console.warn(message);
+        }
+      },
+    });
+    return;
   }
 
   // Load project file
@@ -128,8 +180,7 @@ const main = async (
     debugEnabled: false,
     wsc: true, // every build in this fork targets the WSC
     framesPerSecond: fps,
-    make:
-      (command !== "export" && command !== "make:wsc") || Boolean(usage),
+    make: command !== "export" || Boolean(usage),
     progress,
     warnings,
   });
@@ -153,18 +204,7 @@ const main = async (
     throw new Error(buildResult.error);
   }
 
-  if (command === "make:wsc") {
-    await buildWsc({
-      exportDir: tmpBuildDir,
-      projectRoot,
-      projectFile,
-      destination,
-      toolchainRoot,
-      stateDir: process.env.WSC_PRODUCT_STATE,
-      progress: console.log,
-      warnings: console.warn,
-    });
-  } else if (command === "export") {
+  if (command === "export") {
     if (onlyData) {
       // Export src/data and include/data to destination
       const dataSrcTmpPath = Path.join(tmpBuildDir, "src", "data");
@@ -195,6 +235,48 @@ const main = async (
       romPath: romTmpPath,
       warnings,
     });
+  }
+};
+
+const doctorMain = async (options: DoctorOptions) => {
+  await initElectronL10N();
+  const appDataDir = options.appData
+    ? Path.resolve(options.appData)
+    : defaultAppDataDir();
+  const toolchainRoot = resolveToolchainRoot({
+    setting: options.toolchain,
+    env: process.env.WONDERFUL_TOOLCHAIN,
+  }).root;
+
+  if (options.downloadMesen) {
+    const existing = resolveMesenPath({
+      setting: options.mesen,
+      pathEnv: process.env.PATH,
+      appDataDir,
+    });
+    if (!existing) {
+      await downloadMesen({ appDataDir });
+    }
+  }
+
+  const ownWorkDir = !options.workDir;
+  const workDir = options.workDir
+    ? Path.resolve(options.workDir)
+    : fs.mkdtempSync(Path.join(os.tmpdir(), "gb-studio-doctor-"));
+  try {
+    const report = await runDoctor({
+      toolchainRoot,
+      mesenSetting: options.mesen,
+      pathEnv: process.env.PATH,
+      appDataDir,
+      workDir,
+    });
+    console.log(formatDoctorReport(report));
+    process.exitCode = report.status === "error" ? 1 : 0;
+  } finally {
+    if (ownWorkDir) {
+      await rmdir(workDir);
+    }
   }
 };
 
@@ -229,12 +311,39 @@ program
   });
 
 program
+  .command("doctor")
+  .description(
+    "Check the Wonderful toolchain and Mesen, build a fixture project, " +
+      "and smoke-test the result headlessly in Mesen",
+  )
+  .option(
+    "--toolchain <root>",
+    "Wonderful toolchain root (default: $WONDERFUL_TOOLCHAIN or /opt/wonderful)",
+  )
+  .option("--mesen <path>", "Path to the Mesen binary")
+  .option(
+    "--app-data <dir>",
+    "App data directory holding a downloaded Mesen (default: ~/.config/GB Studio)",
+  )
+  .option(
+    "--work-dir <dir>",
+    "Scratch directory for the build and smoke test (default: fresh temp dir, removed afterwards)",
+  )
+  .option("--download-mesen", "Download Mesen if none is found")
+  .action((options: DoctorOptions) => {
+    doctorMain(options).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`error: ${message.replace(/^Error: /, "")}`);
+      process.exit(1);
+    });
+  });
+
+program
   .command("make:wsc <projectFile> <destination.wsc>")
   .description("Build a WonderSwan Color ROM from project file")
   .action((source, destination) => {
     main("make:wsc", source, destination).catch((error) => {
-      const message =
-        error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error ? error.message : String(error);
       console.error(`error: ${message.replace(/^Error: /, "")}`);
       process.exit(1);
     });

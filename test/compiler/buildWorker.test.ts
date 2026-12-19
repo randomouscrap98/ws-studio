@@ -105,6 +105,7 @@ beforeEach(() => {
   mockedBuildWsc.mockResolvedValue({
     romPath: wscBuild.romPath,
     size: 524288,
+    elfPath: "/wsc/product.elf",
   });
 });
 

@@ -7,4 +7,5 @@ export const PreferencesWrapper = styled.div`
   height: 100%;
   padding: 10px;
   box-sizing: border-box;
+  overflow-y: auto;
 `;

@@ -1838,8 +1838,6 @@
   "MENU_PLUGIN_MANAGER": "Administrador de Plugins",
   "MENU_GLOBAL_PLUGINS": "Plugins Globales...",
   "MENU_PROJECT_PLUGINS": "Plugins del Proyecto...",
-  "MENU_PLAY_WINDOW": "Reproducir Ventana",
-  "MENU_MUTE_AUDIO": "Silenciar Audio",
   "// 11": "Warnings -----------------------------------------------------",
   "WARNING_BACKGROUND_TOO_SMALL": "El fondo es demasiado pequeño, debe ser al menos de 160px x 144px",
   "WARNING_BACKGROUND_TOO_LARGE": "El fondo es demasiado grande, debe ser como máximo de 256px x 256px",

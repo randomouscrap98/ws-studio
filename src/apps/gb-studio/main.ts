@@ -10,8 +10,10 @@ import {
 } from "electron";
 import windowStateKeeper from "electron-window-state";
 import Path, { relative } from "path";
+import { spawn, type ChildProcess } from "child_process";
 import {
   copyFile,
+  mkdtemp,
   pathExists,
   readFile,
   remove,
@@ -39,7 +41,6 @@ import confirmEnableColorDialog from "lib/electron/dialog/confirmEnableColorDial
 import confirmDeleteCustomEvent from "lib/electron/dialog/confirmDeleteCustomEvent";
 import type {
   BuildOptions,
-  DebuggerSymbols,
   ProjectBuildResult,
   ProjectWindowMenuState,
   RecentProjectData,
@@ -49,6 +50,19 @@ import buildProject, {
 } from "lib/compiler/buildProject";
 import { collectBuildUsage, UsageData } from "lib/compiler/buildUsage";
 import { resolveToolchainRoot } from "lib/compiler/wsc/toolchain";
+import {
+  checkMesenVersion,
+  downloadMesen,
+  findMissingSharedLibs,
+  mesenLaunchCommand,
+  mesenProcessEnv,
+} from "lib/compiler/wsc/mesen";
+import {
+  decideMesenLaunch,
+  normalizeMesenSetting,
+  resolveMesenForPlay,
+} from "lib/compiler/wsc/mesenPlay";
+import { runDoctor, type DoctorReport } from "lib/compiler/wsc/doctor";
 import {
   ejectDefaultWebTemplate,
   listProjectWebTemplates,
@@ -64,10 +78,8 @@ import type { ProjectExportType } from "store/features/buildGame/buildGameAction
 import {
   assetsRoot,
   buildUUID,
-  EMULATOR_MUTED_SETTING_KEY,
   LOCALE_SETTING_KEY,
   musicTemplatesRoot,
-  SYSTEM_DEFAULT_APP,
   THEME_SETTING_KEY,
 } from "consts";
 import { getBackgroundInfo, getSceneTilemapInfo } from "lib/helpers/validation";
@@ -115,14 +127,6 @@ import parseAssetPath from "shared/lib/assets/parseAssetPath";
 import { getAutoLabel } from "shared/lib/scripts/autoLabel";
 import loadAllScriptEventHandlers from "lib/project/loadScriptEventHandlers";
 import { cloneDictionary } from "lib/helpers/clone";
-import { readDebuggerSymbols } from "lib/debugger/readDebuggerSymbols";
-import {
-  BackgroundPreviewType,
-  DebuggerDataPacket,
-  DebuggerInitData,
-} from "shared/lib/debugger/types";
-import pickBy from "lodash/pickBy";
-import keyBy from "lodash/keyBy";
 import { fileExists } from "lib/helpers/fs/fileExists";
 import confirmDeleteAsset from "lib/electron/dialog/confirmDeleteAsset";
 import { getPatronsFromGithub } from "lib/credits/getPatronsFromGithub";
@@ -211,7 +215,6 @@ declare const PLUGINS_WINDOW_PRELOAD_WEBPACK_ENTRY: string;
 declare const PLUGINS_WINDOW_WEBPACK_ENTRY: string;
 declare const MUSIC_WINDOW_PRELOAD_WEBPACK_ENTRY: string;
 declare const MUSIC_WINDOW_WEBPACK_ENTRY: string;
-declare const GAME_WINDOW_PRELOAD_WEBPACK_ENTRY: string;
 
 type SplashTab = "info" | "new" | "recent";
 
@@ -227,14 +230,11 @@ let projectWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let preferencesWindow: BrowserWindow | null = null;
 let pluginsWindow: BrowserWindow | null = null;
-let playWindow: BrowserWindow | null = null;
 let musicWindow: BrowserWindow | null;
 
-let playWindowSgb = false;
 let hasCheckedForUpdate = false;
 let documentEdited = false;
 let documentName = "";
-let playWindowTitle = "";
 let projectWindowCloseCancelled = false;
 let keepOpen = false;
 let projectPath = "";
@@ -242,7 +242,7 @@ let musicWindowInitialized = false;
 let midiInputState: MusicMidiState = defaultMusicMidiState;
 let projectWindowNavigationSection: ProjectWindowMenuState["navigationSection"] =
   "world";
-let debuggerInitData: DebuggerInitData | null = null;
+let mesenProcess: ChildProcess | null = null;
 let stopWatchingFn: (() => void) | null = null;
 let scriptEventHandlers: ScriptEventHandlers = {};
 let firstBuild = true;
@@ -633,10 +633,6 @@ const sendToMusicWindow = (channel: string, ...args: unknown[]) => {
   musicWindow?.webContents.send(channel, ...args);
 };
 
-const sendToGameWindow = (channel: string, ...args: unknown[]) => {
-  playWindow?.webContents.send(channel, ...args);
-};
-
 const buildLog = (msg: string) => sendToProjectWindow("build:log", msg);
 const buildErr = (msg: string) => sendToProjectWindow("build:error", msg);
 
@@ -682,70 +678,118 @@ const openHelp = async (helpPage: string) => {
   }
 };
 
-const getIsEmulatorMuted = async (): Promise<boolean> =>
-  (await settingsGet(EMULATOR_MUTED_SETTING_KEY).catch(() => undefined)) ===
-  true;
+const confirmDownloadMesen = async (): Promise<boolean> => {
+  const { response } = await dialog.showMessageBox({
+    type: "question",
+    title: "Mesen not found",
+    message:
+      "Mesen 2.1.1 was not found, so the game cannot be played.\n\nDownload Mesen 2.1.1 (~40 MB) from the official GitHub release? It is licensed under GPL-3.0.",
+    buttons: ["Download Mesen 2.1.1", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  return response === 0;
+};
 
-export const createPlay = async (
-  url: string,
-  sgb: boolean,
-  debugEnabled?: boolean,
-) => {
-  if (playWindow && sgb !== playWindowSgb) {
-    playWindow.close();
-    playWindow = null;
-  }
+const downloadMesenForPlay = async (appDataDir: string): Promise<string> => {
+  buildLog("Downloading Mesen 2.1.1...");
+  const mesenPath = await downloadMesen({ appDataDir });
+  buildLog(`Downloaded Mesen to ${mesenPath}`);
+  return mesenPath;
+};
 
-  if (!playWindow) {
-    // Create the browser window.
-    playWindow = new BrowserWindow({
-      width: sgb ? 512 : 480,
-      height: sgb ? 448 : 432,
-      fullscreenable: false,
-      autoHideMenuBar: true,
-      useContentSize: true,
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-        webSecurity: true,
-        preload: GAME_WINDOW_PRELOAD_WEBPACK_ENTRY,
-      },
-    });
-    playWindow.setAlwaysOnTop(true);
-    const isMuted = await getIsEmulatorMuted();
-    if (isMuted) {
-      playWindow.webContents.setAudioMuted(true);
-    }
-    playWindowSgb = sgb;
-  } else {
-    playWindow.show();
-  }
-
-  playWindow.setMenu(null);
-  playWindow.loadURL(
-    `${url}?audio=true&sgb=${sgb ? "true" : "false"}&debug=${
-      !!debugEnabled && !!debuggerInitData ? "true" : "false"
-    }`,
-  );
-
-  let firstLoad = true;
-  playWindow.webContents.on("did-finish-load", async () => {
-    if (firstLoad) {
-      playWindowTitle = playWindow?.getTitle() ?? "";
-      firstLoad = false;
-    }
-
-    const isMuted = await getIsEmulatorMuted();
-
-    playWindow?.setTitle(
-      playWindowTitle.replace(/ 🔇/, "") + (isMuted ? ` 🔇` : ""),
+const launchMesenPlay = async (romPath: string, debugEnabled?: boolean) => {
+  if (debugEnabled) {
+    buildLog(
+      "The in-editor debugger isn't available for WonderSwan builds; launching Mesen without debugging.",
     );
+  }
+
+  const appDataDir = app.getPath("userData");
+  const setting = await settingsGet("emulatorPath").catch(() => undefined);
+  let mesenPath = resolveMesenForPlay({
+    setting,
+    pathEnv: process.env.PATH,
+    appDataDir,
+  })?.path;
+  let justDownloaded = false;
+
+  if (!mesenPath) {
+    if (!(await confirmDownloadMesen())) {
+      buildErr(
+        "Mesen not found. Set the Mesen path in Preferences, or download Mesen 2.1.1 from Preferences.",
+      );
+      return;
+    }
+    try {
+      mesenPath = await downloadMesenForPlay(appDataDir);
+      justDownloaded = true;
+    } catch (e) {
+      buildErr(
+        `Failed to download Mesen: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return;
+    }
+  }
+
+  let missingLibs: string[] = [];
+  if (justDownloaded) {
+    try {
+      missingLibs = await findMissingSharedLibs(mesenPath);
+    } catch (e) {
+      buildErr(
+        `Failed to check Mesen's shared libraries: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return;
+    }
+  }
+
+  const decision = decideMesenLaunch(checkMesenVersion(mesenPath), missingLibs);
+  if (!decision.launch) {
+    buildErr(decision.message);
+    return;
+  }
+  if (decision.level === "warn") {
+    buildErr(`Warning: ${decision.message}`);
+  } else {
+    buildLog(decision.message);
+  }
+
+  const fullscreen =
+    (await settingsGet("mesenFullscreen").catch(() => undefined)) === true;
+  const { command, args } = mesenLaunchCommand(mesenPath, romPath, {
+    fullscreen,
   });
 
-  playWindow.on("closed", () => {
-    playWindow = null;
-    sendToProjectWindow("debugger:disconnected");
-  });
+  if (mesenProcess && mesenProcess.exitCode === null && !mesenProcess.killed) {
+    mesenProcess.kill();
+  }
+
+  buildLog(`Launching Mesen: ${[command, ...args].join(" ")}`);
+  try {
+    const child = spawn(command, args, {
+      env: mesenProcessEnv(process.env),
+      detached: true,
+      stdio: "ignore",
+    });
+    mesenProcess = child;
+    child.on("error", (error) => {
+      buildErr(`Failed to start Mesen: ${error.message}`);
+      if (mesenProcess === child) {
+        mesenProcess = null;
+      }
+    });
+    child.on("exit", () => {
+      if (mesenProcess === child) {
+        mesenProcess = null;
+      }
+    });
+    child.unref();
+  } catch (e) {
+    buildErr(
+      `Failed to start Mesen: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
 };
 
 export const createMusic = async (
@@ -1363,89 +1407,67 @@ ipcMain.on("music:midi-menu-state", (_event, data: MusicMidiState) => {
   refreshMenu();
 });
 
-ipcMain.on("debugger:data-receive", (_event, data: DebuggerDataPacket) => {
-  if (data.action === "initialized" && debuggerInitData) {
-    sendToGameWindow("debugger:data", {
-      action: "listener-ready",
-      data: debuggerInitData,
-    });
+ipcMain.handle("mesen:download", async () => {
+  if (!(await confirmDownloadMesen())) {
+    return { status: "cancelled" as const };
   }
-  if (projectWindow) {
-    sendToProjectWindow("debugger:data", data);
+  try {
+    const appDataDir = app.getPath("userData");
+    const mesenPath = await downloadMesen({ appDataDir });
+    let missingLibs: string[];
+    try {
+      missingLibs = await findMissingSharedLibs(mesenPath);
+    } catch (e) {
+      return {
+        status: "failed" as const,
+        error: `Failed to check Mesen's shared libraries: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      };
+    }
+    if (missingLibs.length > 0) {
+      return {
+        status: "failed" as const,
+        error: `Mesen is missing shared libraries: ${missingLibs.join(", ")}`,
+      };
+    }
+    return { status: "downloaded" as const, path: mesenPath };
+  } catch (e) {
+    return {
+      status: "failed" as const,
+      error: e instanceof Error ? e.message : String(e),
+    };
   }
 });
 
-ipcMain.handle("debugger:resume", (_event) => {
-  sendToGameWindow("debugger:data", {
-    action: "resume",
-  });
-});
+let doctorRunning = false;
 
-ipcMain.handle("debugger:pause", (_event) => {
-  sendToGameWindow("debugger:data", {
-    action: "pause",
-  });
-});
-
-ipcMain.handle("debugger:step", (_event) => {
-  sendToGameWindow("debugger:data", {
-    action: "step",
-  });
-});
-
-ipcMain.handle("debugger:step-frame", (_event) => {
-  sendToGameWindow("debugger:data", {
-    action: "step-frame",
-  });
-});
-
-ipcMain.handle("debugger:pause-on-script", (_event, enabled: boolean) => {
-  sendToGameWindow("debugger:data", {
-    action: "pause-on-script",
-    data: enabled,
-  });
-});
-
-ipcMain.handle("debugger:pause-on-var", (_event, enabled: boolean) => {
-  sendToGameWindow("debugger:data", {
-    action: "pause-on-var",
-    data: enabled,
-  });
-});
-
-ipcMain.handle(
-  "debugger:set-global",
-  (_event, symbol: string, value: number, index: number) => {
-    sendToGameWindow("debugger:data", {
-      action: "set-global",
-      data: { symbol, value, index },
+ipcMain.handle("wsc:doctor-run", async (): Promise<DoctorReport> => {
+  if (doctorRunning) {
+    throw new Error("A doctor run is already in progress");
+  }
+  doctorRunning = true;
+  let workDir: string | undefined;
+  try {
+    workDir = await mkdtemp(Path.join(await getTmp(), "gb-studio-doctor-"));
+    return await runDoctor({
+      toolchainRoot: resolveToolchainRoot({
+        setting: String((await settingsGet("wonderfulToolchainPath")) || ""),
+        env: process.env.WONDERFUL_TOOLCHAIN,
+      }).root,
+      mesenSetting: normalizeMesenSetting(await settingsGet("emulatorPath")),
+      pathEnv: process.env.PATH,
+      appDataDir: app.getPath("userData"),
+      workDir,
+      progress: (message) => buildLog(message),
     });
-  },
-);
-
-ipcMain.handle("debugger:set-breakpoints", (_event, breakpoints: string[]) => {
-  sendToGameWindow("debugger:data", {
-    action: "set-breakpoints",
-    data: breakpoints,
-  });
+  } finally {
+    doctorRunning = false;
+    if (workDir) {
+      await remove(workDir).catch(() => undefined);
+    }
+  }
 });
-
-ipcMain.handle("debugger:set-watched", (_event, variableIds: string[]) => {
-  sendToGameWindow("debugger:data", {
-    action: "set-watched",
-    data: variableIds,
-  });
-});
-
-ipcMain.handle(
-  "debugger:set-background-preview-type",
-  (_event, backgroundPreviewType: BackgroundPreviewType) => {
-    sendToGameWindow("debugger:data", {
-      action: "set-background-preview-type",
-      data: backgroundPreviewType,
-    });
-  },
-);
 
 ipcMain.handle("get-l10n-strings", () => getL10NData());
 
@@ -1556,9 +1578,6 @@ ipcMain.handle(
     const projectRoot = Path.dirname(projectPath);
     const tmpPath = await getTmp();
     const outputRoot = Path.join(tmpPath, buildUUID);
-    const colorMode = project.settings.colorMode;
-    const sgbEnabled =
-      project.settings.sgbEnabled && project.settings.colorMode !== "color";
     const debugEnabled = !exportBuild && options.debugEnabled;
     const colorOnly = project.settings.colorMode === "color";
 
@@ -1585,8 +1604,10 @@ ipcMain.handle(
       project.metadata.name,
     );
     // A ROM build targets the WonderSwan Color through the shared product
-    // build; web (Play) and Pocket still use the GB path.
-    const wscRom = buildType === "rom";
+    // build, and so does Play (a non-export web build), which launches
+    // the .wsc in Mesen. Web export and Pocket keep the GB path.
+    const isPlay = buildType === "web" && !exportBuild;
+    const wscRom = buildType === "rom" || isPlay;
     const romFilename = wscRom
       ? `${romStem}.wsc`
       : getROMFilename(
@@ -1599,7 +1620,9 @@ ipcMain.handle(
       ? {
           projectFile: projectPath,
           toolchainRoot: resolveToolchainRoot({
-            setting: String((await settingsGet("wonderfulToolchainPath")) || ""),
+            setting: String(
+              (await settingsGet("wonderfulToolchainPath")) || "",
+            ),
             env: process.env.WONDERFUL_TOOLCHAIN,
           }).root,
           romPath: Path.join(outputRoot, "build", "rom", romFilename),
@@ -1608,6 +1631,9 @@ ipcMain.handle(
     try {
       const buildResult = await buildProject(project, {
         ...options,
+        // Play builds the WSC ROM exactly like a ROM build; passing "rom"
+        // also skips the web-template export step for it.
+        buildType: isPlay ? "rom" : buildType,
         // The renderer's copy has scene types sorted by label for display;
         // scene type ids follow schema order, so build from the on-disk
         // schema like make:wsc does or the ROM differs from the CLI's.
@@ -1636,8 +1662,8 @@ ipcMain.handle(
         const usage: UsageData = wscRom
           ? { status: "unavailable" }
           : await collectBuildUsage({
-          manifest: buildResult.manifest,
-          scriptMap: buildResult.compiledData.scriptMap,
+              manifest: buildResult.manifest,
+              scriptMap: buildResult.compiledData.scriptMap,
               mode: buildResult.stage === "make" ? "partial" : "complete",
               tmpPath,
               progress,
@@ -1685,69 +1711,20 @@ ipcMain.handle(
             warnings,
           });
 
-      let debuggerSymbols: DebuggerSymbols | undefined = undefined;
-
-      if (buildType === "web" && !exportBuild) {
+      if (isPlay) {
         buildLog(`-`);
         buildLog(
           `${l10n("COMPILER_BUILD_SUCCESS")} ${l10n(
             "COMPILER_STARTING_EMULATOR",
           )}...`,
         );
-
-        const emulatorPath = options.debugEnabled
-          ? ""
-          : String((await settingsGet("emulatorPath")) || "");
         const romPath = Path.join(outputRoot, "build", "rom", romFilename);
-
-        if (debugEnabled && emulatorPath === "") {
-          const { memoryMap, globalVariables } = await readDebuggerSymbols(
-            outputRoot,
-            romStem,
-          );
-          debuggerInitData = {
-            memoryMap,
-            globalVariables,
-            pauseOnScriptChanged: project.settings.debuggerPauseOnScriptChanged,
-            pauseOnWatchedVariableChanged:
-              project.settings.debuggerPauseOnWatchedVariableChanged,
-            breakpoints: project.settings.debuggerBreakpoints.map(
-              (breakpoint) => breakpoint.scriptEventId,
-            ),
-            watchedVariables: project.settings.debuggerWatchedVariables,
-            variableMap: keyBy(Object.values(compiledData.variableMap), "id"),
-          };
-          const gbvmScripts = pickBy(compiledData.files, (_, key) =>
-            key.endsWith(".s"),
-          );
-          debuggerSymbols = {
-            variableDataBySymbol: compiledData.variableMap,
-            sceneMap: compiledData.sceneMap,
-            gbvmScripts,
-          };
-        } else if (emulatorPath !== "") {
-          if (playWindow) {
-            playWindow.close();
-          }
-        }
-
-        if (emulatorPath === "") {
-          createPlay(
-            `file://${outputRoot}/build/web/index.html`,
-            sgbEnabled && colorMode === "mono",
-            debugEnabled,
-          );
-        } else if (emulatorPath === SYSTEM_DEFAULT_APP) {
-          open(romPath);
-        } else {
-          const app = emulatorPath;
-          open(romPath, { app });
-        }
+        await launchMesenPlay(romPath, debugEnabled);
       }
 
       const buildTime = Date.now() - buildStartTime;
       buildLog(`${l10n("COMPILER_BUILD_TIME")}: ${msToHumanTime(buildTime)}`);
-      return { status, usage, debuggerSymbols };
+      return { status, usage };
     } catch (e) {
       if (typeof e === "string") {
         buildErr(e);
@@ -2586,17 +2563,6 @@ menu.on("updateShowSceneScreenGrid", async (value) => {
   await settingsSet("showSceneScreenGrid", value as JsonValue);
   refreshScreenGridMenuItems(value);
   sendToProjectWindow("setting:changed", "showSceneScreenGrid", value);
-});
-
-menu.on("updateEmulatorMuted", async (value) => {
-  const isMuted = value === true;
-  await settingsSet(EMULATOR_MUTED_SETTING_KEY, isMuted);
-  if (playWindow) {
-    playWindow.webContents.setAudioMuted(isMuted);
-    playWindow?.setTitle(
-      playWindowTitle.replace(/ 🔇/, "") + (isMuted ? ` 🔇` : ""),
-    );
-  }
 });
 
 nativeTheme?.on("updated", () => {

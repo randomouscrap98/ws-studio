@@ -72,11 +72,14 @@ const DebuggerControls = () => {
   );
 
   useEffect(() => {
+    if (!initialized) {
+      return undefined;
+    }
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [onKeyDown]);
+  }, [onKeyDown, initialized]);
 
   return (
     <>

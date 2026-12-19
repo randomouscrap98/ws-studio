@@ -2035,8 +2035,6 @@
   "MENU_PLUGIN_MANAGER": "插件管理器",
   "MENU_GLOBAL_PLUGINS": "全局插件...",
   "MENU_PROJECT_PLUGINS": "项目插件...",
-  "MENU_PLAY_WINDOW": "播放窗口",
-  "MENU_MUTE_AUDIO": "静音音频",
   "MENU_DELETE_NOTE": "删除音符",
   "MENU_DELETE_SELECTION": "删除所选内容",
   "MENU_INPUT": "输入",

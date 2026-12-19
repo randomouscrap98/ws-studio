@@ -2069,8 +2069,6 @@
   "MENU_PLUGIN_MANAGER": "Gerenciador de plugins",
   "MENU_GLOBAL_PLUGINS": "Plugins globais...",
   "MENU_PROJECT_PLUGINS": "Plugins do projeto...",
-  "MENU_PLAY_WINDOW": "Janela de jogo",
-  "MENU_MUTE_AUDIO": "Silenciar áudio",
   "MENU_DELETE_NOTE": "Excluir nota",
   "MENU_DELETE_SELECTION": "Excluir seleção",
   "MENU_INPUT": "Entrada",

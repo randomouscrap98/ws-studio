@@ -1825,8 +1825,6 @@
   "MENU_PLUGIN_MANAGER": "Gestionnaire d’extensions",
   "MENU_GLOBAL_PLUGINS": "Extensions globales…",
   "MENU_PROJECT_PLUGINS": "Extensions du projet…",
-  "MENU_PLAY_WINDOW": "Fenêtre de jeu",
-  "MENU_MUTE_AUDIO": "Couper le son",
   "// 11": "Warnings -----------------------------------------------------",
   "WARNING_BACKGROUND_TOO_SMALL": "L’arrière-plan est trop petit, il doit être au moins de 160px x 144px",
   "WARNING_BACKGROUND_TOO_LARGE": "L’arrière-plan est trop grand, il doit être au maximum de 256px x 256px",

@@ -18,7 +18,6 @@ export type MenuListenerKey =
   | "updateShowNavigator"
   | "updateShowSceneScreenGrid"
   | "updateCheckSpelling"
-  | "updateEmulatorMuted"
   | "run"
   | "build"
   | "ejectEngine"

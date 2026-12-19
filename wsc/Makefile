@@ -30,7 +30,7 @@ HOST_DEPS := $(HOST_SRCS) $(GBVM_INCLUDE)/vm.h $(WSC_DIR)vmtest/vm_bytecode.h
 .PHONY: accept test test-negative wsrun gb-core gb-oracle gb-platform-smoke \
 	apu-oracle audio-oracle parallax-visual vertical-visual vertical-switch \
 	gb-mode host-test gen-dispatch aad-check aad-check-test \
-	s2c-check s2c-equiv d2c-equiv reproducible product editor-build
+	s2c-check s2c-equiv d2c-equiv reproducible product editor-build doctor
 
 # Build a product ROM from an exported project. The CLI command `make:wsc`
 # does the export itself; this target is the scripted entry point for tests.
@@ -46,6 +46,10 @@ accept:
 # Editor Build (build worker entry) must give the same ROM as make:wsc.
 editor-build:
 	cd $(ROOT_DIR) && WSC_EDITOR_BUILD_TEST=1 npx jest test/wsc-integration
+
+# Doctor (toolchain, Mesen, fixture build, headless smoke test) must pass.
+doctor:
+	cd $(ROOT_DIR) && WSC_DOCTOR_TEST=1 npx jest test/wsc-integration/doctor.test.ts
 
 reproducible:
 	$(WSC_DIR)tools/reproducibility_check.sh

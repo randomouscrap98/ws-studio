@@ -1868,8 +1868,6 @@
   "MENU_PLUGIN_MANAGER": "Gestore Plugin",
   "MENU_GLOBAL_PLUGINS": "Plugin Globali...",
   "MENU_PROJECT_PLUGINS": "Plugin Progetto...",
-  "MENU_PLAY_WINDOW": "Finestra Gioco",
-  "MENU_MUTE_AUDIO": "Silenzia Audio",
 
   "// 11": "Warnings -----------------------------------------------------",
   "WARNING_BACKGROUND_TOO_SMALL": "Sfondo troppo piccolo, deve essere almeno 160px x 144px",

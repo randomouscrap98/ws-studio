@@ -28,6 +28,7 @@ import type {
 } from "shared/lib/debugger/types";
 import type { SceneMapData, VariableMapData } from "lib/compiler/compileData";
 import type { UsageData } from "lib/compiler/buildUsage";
+import type { DoctorReport } from "lib/compiler/wsc/doctor";
 import type { Asset, AssetType } from "shared/lib/helpers/assets";
 import type { Patrons } from "scripts/fetchPatrons";
 import type { LoadProjectResult } from "lib/project/loadProjectData";
@@ -110,6 +111,11 @@ export type ProjectBuildResult =
   | {
       status: "cancelled";
     };
+
+export type MesenDownloadResult =
+  | { status: "downloaded"; path: string }
+  | { status: "cancelled" }
+  | { status: "failed"; error: string };
 
 export type RecentProjectData = {
   name: string;
@@ -219,6 +225,14 @@ const APISetup = {
     getDocumentsPath: (): Promise<string> =>
       ipcRenderer.invoke("get-documents-path"),
     getTmpPath: (): Promise<string> => ipcRenderer.invoke("get-tmp-path"),
+  },
+  mesen: {
+    download: (): Promise<MesenDownloadResult> =>
+      ipcRenderer.invoke("mesen:download"),
+  },
+  wsc: {
+    runDoctor: (): Promise<DoctorReport> =>
+      ipcRenderer.invoke("wsc:doctor-run"),
   },
   settings: {
     get: (key: string): Promise<unknown> =>

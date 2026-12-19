@@ -1,6 +1,5 @@
 import { contextBridge } from "electron";
 import APISetup from "renderer/lib/api/setup";
-import "../../src/apps/gb-studio/game/preload";
 import "../../src/apps/gb-studio/music/preload";
 import "../../src/apps/gb-studio/preferences/preload";
 import "../../src/apps/gb-studio/project/preload";
@@ -14,7 +13,7 @@ jest.mock("electron", () => ({
 }));
 
 test("should expose API to React application", () => {
-  expect(contextBridge.exposeInMainWorld).toHaveBeenCalledTimes(5);
+  expect(contextBridge.exposeInMainWorld).toHaveBeenCalledTimes(4);
 
   expect(contextBridge.exposeInMainWorld).toHaveBeenNthCalledWith(
     1,
@@ -34,11 +33,6 @@ test("should expose API to React application", () => {
   );
   expect(contextBridge.exposeInMainWorld).toHaveBeenNthCalledWith(
     4,
-    "API",
-    APISetup,
-  );
-  expect(contextBridge.exposeInMainWorld).toHaveBeenNthCalledWith(
-    5,
     "API",
     APISetup,
   );

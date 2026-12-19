@@ -13,6 +13,16 @@ import getTmp from "lib/helpers/getTmp";
 import { clearAppCache } from "lib/helpers/cache";
 import { dummyProjectResources } from "../dummydata";
 import type { BuildManifest } from "lib/compiler/buildManifest";
+import { spawn } from "child_process";
+import { loadEngineSchema } from "lib/project/loadEngineSchema";
+import {
+  checkMesenVersion,
+  downloadMesen,
+  findMissingSharedLibs,
+  mesenLaunchCommand,
+  mesenProcessEnv,
+  resolveMesenPath,
+} from "lib/compiler/wsc/mesen";
 
 jest.mock("electron");
 jest.mock("electron-settings");
@@ -31,6 +41,9 @@ jest.mock("lib/helpers/getTmp");
 jest.mock("lib/helpers/cache");
 jest.mock("lib/project/createProject");
 jest.mock("../../src/apps/gb-studio/menu");
+jest.mock("lib/project/loadEngineSchema");
+jest.mock("lib/compiler/wsc/mesen");
+jest.mock("child_process", () => ({ spawn: jest.fn() }));
 
 const mockedElectron = jest.mocked(electron);
 const mockedSettings = jest.mocked(settings);
@@ -41,35 +54,32 @@ const mockedBuildProject = jest.mocked(buildProject);
 const mockedCollectBuildUsage = jest.mocked(collectBuildUsage);
 const mockedGetTmp = jest.mocked(getTmp);
 const mockedClearAppCache = jest.mocked(clearAppCache);
+const mockedLoadEngineSchema = jest.mocked(loadEngineSchema);
+const mockedSpawn = jest.mocked(spawn);
+const mockedResolveMesenPath = jest.mocked(resolveMesenPath);
+const mockedCheckMesenVersion = jest.mocked(checkMesenVersion);
+const mockedDownloadMesen = jest.mocked(downloadMesen);
+const mockedFindMissingSharedLibs = jest.mocked(findMissingSharedLibs);
+const mockedMesenLaunchCommand = jest.mocked(mesenLaunchCommand);
+const mockedMesenProcessEnv = jest.mocked(mesenProcessEnv);
 
-const completeUsage = {
-  status: "complete" as const,
-  memory: {
-    rom: {
-      used: 100,
-      size: 128 * 1024,
-      maxSize: 4 * 1024 * 1024,
-      nextSize: 256 * 1024,
-    },
-    bank0: { used: 50, size: 16 * 1024 },
-    wram: { used: 25, size: 8 * 1024 },
-  },
-  overview: {
-    cartType: "mbc5" as const,
-    engine: { bank0: 0, wram: 0, bankedRom: 0 },
-    musicDriver: { bank0: 0, wram: 0, bankedRom: 0 },
-    gbdkRuntime: { bank0: 0, wram: 0, bankedRom: 0 },
-    project: { bank0: 0, wram: 0, bankedRom: 0 },
-    plugins: { bank0: 0, wram: 0, bankedRom: 0 },
-    reserved: { bank0: 0, wram: 0, bankedRom: 0 },
-    total: { bank0: 0, wram: 0, bankedRom: 0 },
-    maximum: { bank0: 16 * 1024, wram: 8 * 1024, bankedRom: 255 * 16 * 1024 },
-    remaining: { bank0: 16 * 1024, wram: 8 * 1024, bankedRom: 255 * 16 * 1024 },
-  },
-  plugins: [],
-  scripts: [],
-  sources: [],
-};
+interface FakeChild {
+  on: jest.Mock;
+  unref: jest.Mock;
+  kill: jest.Mock;
+  exitCode: number | null;
+  killed: boolean;
+}
+
+const makeFakeChild = (): FakeChild => ({
+  on: jest.fn(),
+  unref: jest.fn(),
+  kill: jest.fn(),
+  exitCode: null,
+  killed: false,
+});
+
+let fakeChild = makeFakeChild();
 
 const manifest: BuildManifest = {
   buildRoot: "/tmp/_gbsbuild",
@@ -112,6 +122,31 @@ describe("Electron Main Process", () => {
     mockedCollectBuildUsage.mockReset();
     mockedGetTmp.mockReset().mockResolvedValue("/tmp");
     mockedClearAppCache.mockReset().mockResolvedValue(undefined);
+    mockedLoadEngineSchema
+      .mockReset()
+      .mockResolvedValue({ fields: [], sceneTypes: [], consts: {} });
+    fakeChild = makeFakeChild();
+    mockedSpawn.mockReset().mockImplementation(() => fakeChild as never);
+    mockedResolveMesenPath
+      .mockReset()
+      .mockReturnValue({ path: "/test/Mesen", source: "path" });
+    mockedCheckMesenVersion.mockReset().mockReturnValue({
+      path: "/test/Mesen",
+      status: "ok",
+      message: "Mesen 2.1.1 (hash matches the tested build)",
+    });
+    mockedDownloadMesen.mockReset();
+    mockedFindMissingSharedLibs.mockReset().mockResolvedValue([]);
+    mockedMesenLaunchCommand
+      .mockReset()
+      .mockImplementation((mesenPath, romPath, opts) => ({
+        command: mesenPath,
+        args: [...(opts?.fullscreen ? ["--fullscreen"] : []), romPath],
+      }));
+    mockedMesenProcessEnv.mockReset().mockImplementation((env) => ({
+      ...env,
+      LD_PRELOAD: "/usr/lib/libstdc++.so.6",
+    }));
   });
 
   afterEach(() => {
@@ -347,14 +382,13 @@ describe("Electron Main Process", () => {
     });
   });
 
-  test("collects and returns usage after a successful project build", async () => {
+  test("returns unavailable usage after a successful WSC (rom) project build", async () => {
     const buildHandler = getIpcHandler("project:build");
     mockedBuildProject.mockResolvedValue({
       status: "success",
       compiledData: { scriptMap: {} } as never,
       manifest,
     });
-    mockedCollectBuildUsage.mockResolvedValue(completeUsage);
 
     const result = await buildHandler?.(
       {},
@@ -362,18 +396,13 @@ describe("Electron Main Process", () => {
       buildOptions,
     );
 
-    expect(mockedCollectBuildUsage).toHaveBeenCalledWith({
-      manifest,
-      scriptMap: {},
-      mode: "complete",
-      tmpPath: "/tmp",
-      progress: expect.any(Function),
-      warnings: expect.any(Function),
-    });
+    // A WSC build has no GB linker output to collect usage from, and a
+    // rom build does not launch an emulator.
+    expect(mockedCollectBuildUsage).not.toHaveBeenCalled();
+    expect(mockedSpawn).not.toHaveBeenCalled();
     expect(result).toEqual({
       status: "success",
-      usage: completeUsage,
-      debuggerSymbols: undefined,
+      usage: { status: "unavailable" },
     });
   });
 
@@ -415,12 +444,83 @@ describe("Electron Main Process", () => {
     });
     mockedCollectBuildUsage.mockResolvedValue(failedUsage);
 
+    // A pocket build still takes the GB path, which collects usage.
     await expect(
-      buildHandler?.({}, dummyProjectResources, buildOptions),
+      buildHandler?.({}, dummyProjectResources, {
+        ...buildOptions,
+        buildType: "pocket" as const,
+      }),
     ).resolves.toEqual({
       status: "success",
       usage: failedUsage,
-      debuggerSymbols: undefined,
     });
+  });
+
+  test("successful Play spawns the resolved Mesen with launch command and env", async () => {
+    const buildHandler = getIpcHandler("project:build");
+    mockedBuildProject.mockResolvedValue({
+      status: "success",
+      compiledData: { scriptMap: {} } as never,
+      manifest,
+    });
+
+    const result = await buildHandler?.({}, dummyProjectResources, {
+      buildType: "web" as const,
+      exportBuild: false,
+      debugEnabled: false,
+    });
+
+    expect(result).toEqual({
+      status: "success",
+      usage: { status: "unavailable" },
+    });
+    expect(mockedResolveMesenPath).toHaveBeenCalled();
+    expect(mockedDownloadMesen).not.toHaveBeenCalled();
+    expect(mockedMesenLaunchCommand).toHaveBeenCalledWith(
+      "/test/Mesen",
+      "/tmp/_gbsbuild/build/rom/game.wsc",
+      { fullscreen: false },
+    );
+    expect(mockedMesenProcessEnv).toHaveBeenCalledWith(process.env);
+    expect(mockedSpawn).toHaveBeenCalledTimes(1);
+    expect(mockedSpawn).toHaveBeenCalledWith(
+      "/test/Mesen",
+      ["/tmp/_gbsbuild/build/rom/game.wsc"],
+      {
+        env: expect.objectContaining({
+          LD_PRELOAD: "/usr/lib/libstdc++.so.6",
+        }),
+        detached: true,
+        stdio: "ignore",
+      },
+    );
+    expect(fakeChild.unref).toHaveBeenCalledTimes(1);
+  });
+
+  test("Play does not spawn Mesen when the version check errors", async () => {
+    const buildHandler = getIpcHandler("project:build");
+    mockedBuildProject.mockResolvedValue({
+      status: "success",
+      compiledData: { scriptMap: {} } as never,
+      manifest,
+    });
+    mockedCheckMesenVersion.mockReturnValue({
+      path: "/test/Mesen",
+      status: "error",
+      message: "Mesen binary not found: /test/Mesen",
+    });
+
+    const result = await buildHandler?.({}, dummyProjectResources, {
+      buildType: "web" as const,
+      exportBuild: false,
+      debugEnabled: false,
+    });
+
+    expect(result).toEqual({
+      status: "success",
+      usage: { status: "unavailable" },
+    });
+    expect(mockedMesenLaunchCommand).not.toHaveBeenCalled();
+    expect(mockedSpawn).not.toHaveBeenCalled();
   });
 });

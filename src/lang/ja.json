@@ -2112,8 +2112,6 @@
   "MENU_PLUGIN_MANAGER": "プラグインマネージャー",
   "MENU_GLOBAL_PLUGINS": "グローバルプラグイン...",
   "MENU_PROJECT_PLUGINS": "プロジェクトプラグイン...",
-  "MENU_PLAY_WINDOW": "実行ウィンドウ",
-  "MENU_MUTE_AUDIO": "音声をミュート",
   "MENU_DELETE_NOTE": "メモの削除",
   "MENU_DELETE_SELECTION": "選択範囲の削除",
   "MENU_INPUT": "入力",

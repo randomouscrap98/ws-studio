@@ -172,13 +172,6 @@ module.exports = async () => {
                   "vendor-lodash",
                 ],
               },
-              {
-                name: "game_window",
-                preload: {
-                  js: "./src/apps/gb-studio/game/preload.ts",
-                  config: rendererPreloadConfig,
-                },
-              },
             ],
           },
         },
