@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import fs from "fs-extra";
+import os from "os";
 import Path from "path";
 import { spawnSync } from "child_process";
 import spawn, { ChildProcess } from "lib/helpers/cli/spawn";
@@ -22,6 +23,12 @@ const fail = (message: string): never => {
  * packaging `wsc/` into the app later changes one place.
  */
 export const resolveWscRoot = (start: string = __dirname): string => {
+  if (typeof process.resourcesPath === "string") {
+    const resourcesRoot = Path.resolve(process.resourcesPath);
+    if (fs.existsSync(Path.join(resourcesRoot, "wsc", "product", "Makefile"))) {
+      return resourcesRoot;
+    }
+  }
   let dir = Path.resolve(start);
   for (;;) {
     if (fs.existsSync(Path.join(dir, "wsc", "product", "Makefile"))) {
@@ -40,6 +47,10 @@ export const resolveWscRoot = (start: string = __dirname): string => {
 
 const sanitize = (name: string): string =>
   name.replace(/[^A-Za-z0-9_.-]+/g, "_") || "project";
+
+/** fs.copy filter: skip Python bytecode caches in the copied build tree. */
+const copyFilter = (src: string): boolean =>
+  !src.split(Path.sep).includes("__pycache__");
 
 /** Script inputs in the same sorted order as the product Makefile. */
 const findScripts = (root: string): string[] => {
@@ -120,7 +131,6 @@ export const buildWsc = async ({
 }> => {
   const repoRoot = resolveWscRoot();
   warnWscIgnoresEjectedEngine(projectRoot, warnings);
-  const productDir = Path.join(repoRoot, "wsc", "product");
 
   if (!fs.existsSync(Path.join(exportDir, "src", "data"))) {
     return fail(
@@ -133,13 +143,15 @@ export const buildWsc = async ({
     .update(Path.resolve(projectFile))
     .digest("hex")
     .slice(0, 8);
+  // Default state lives under the OS temp dir, not the source tree: in the
+  // packaged app the resources path contains a space ("GB Studio-..."),
+  // which splits make prerequisites derived from stateDir, and it may be
+  // read-only. ROM bytes are verified path-independent.
   const stateDir = Path.resolve(
     stateDirOption ||
       Path.join(
-        repoRoot,
-        "wsc",
-        "build",
-        "product",
+        os.tmpdir(),
+        "gb-studio-wsc",
         `${sanitize(Path.basename(projectRoot))}-${digest}`,
       ),
   );
@@ -150,6 +162,46 @@ export const buildWsc = async ({
   const s2cSource = Path.join(s2cDir, `${S2C_NAME}.c`);
   const romPath = Path.join(stateDir, "product.wsc");
   await fs.ensureDir(stateDir);
+
+  // Copy a loose build tree into the state dir and run make there: in the
+  // packaged app the source paths contain a space ("GB Studio-...") and
+  // appData lives inside app.asar — make and gcc need real, unspaced
+  // files. fs.copy reads through the asar transparently under Electron.
+  const treeRoot = Path.join(stateDir, "tree");
+  await fs.remove(treeRoot);
+  for (const entry of [
+    "product",
+    "engine.mk",
+    "include",
+    "src",
+    "tools",
+    "host",
+    "toolchain",
+  ]) {
+    await fs.copy(
+      Path.join(repoRoot, "wsc", entry),
+      Path.join(treeRoot, "wsc", entry),
+      {
+        filter: copyFilter,
+      },
+    );
+  }
+  await fs.copy(
+    Path.join(repoRoot, "appData", "engine", "gbvm"),
+    Path.join(treeRoot, "appData", "engine", "gbvm"),
+    { filter: copyFilter },
+  );
+  // The converter .ts files are never read in prebuilt mode, but make
+  // still walks them as prerequisites: every engine object depends on
+  // $(D2C_STAMP) (engine.mk), whose deps include
+  // $(ROOT_DIR)/src/lib/compiler/wsc/{d2c,s2c}.ts. Copy the directory so
+  // those paths exist under the tree root.
+  await fs.copy(
+    Path.join(repoRoot, "src", "lib", "compiler", "wsc"),
+    Path.join(treeRoot, "src", "lib", "compiler", "wsc"),
+    { filter: copyFilter },
+  );
+  const productDir = Path.join(treeRoot, "wsc", "product");
 
   // Run the converters in-process; the make step only compiles their output.
   const scripts = findScripts(Path.join(exportDir, "src", "data"));

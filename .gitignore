@@ -10,6 +10,7 @@ coverage
 .parcelCache
 /.vscode
 /dist
+/build-resources
 .DS_Store
 test/projects/*/build
 buildTools/*/gbdk

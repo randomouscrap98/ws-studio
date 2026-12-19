@@ -21,7 +21,9 @@ include $(WONDERFUL_TOOLCHAIN)/target/$(TARGET)/makedefs.mk
 # relative to the wf-lua binary; the stock entries after the patch keep every
 # other Wonderful module working.
 WSWANTOOL_PATCH_LUA := $(WSC_DIR)toolchain/wswantool-patch/lua
-export WF_LUA_PATH := $(WSWANTOOL_PATCH_LUA)/?.lua;!/../local/lib/lua/5.4/?.lua;!/../local/lib/lua/5.4/?/init.lua;!/../lib/lua/5.4/?.lua;!/../lib/lua/5.4/?/init.lua;./?.lua;./?/init.lua
+# wf-lua >= 5.5 installs modules under lua/5.5; the 5.4 entries are kept
+# for older toolchains (the patterns simply miss there).
+export WF_LUA_PATH := $(WSWANTOOL_PATCH_LUA)/?.lua;!/../local/lib/lua/5.4/?.lua;!/../local/lib/lua/5.4/?/init.lua;!/../lib/lua/5.4/?.lua;!/../lib/lua/5.4/?/init.lua;!/../local/lib/lua/5.5/?.lua;!/../local/lib/lua/5.5/?/init.lua;!/../lib/lua/5.5/?.lua;!/../lib/lua/5.5/?/init.lua;./?.lua;./?/init.lua
 
 ROOT_DIR	:= $(WSC_DIR)..
 GBVM_DIR	:= $(ROOT_DIR)/appData/engine/gbvm

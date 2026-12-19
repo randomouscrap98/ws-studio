@@ -1,0 +1,10 @@
+# Build context is only sampled for two COPYs (build/install-wonderful.sh,
+# src/lib/compiler/wsc/wonderfulPackages.json); the source tree itself is
+# bind-mounted at /work at run time. Keep the context small and stable.
+node_modules
+out
+dist
+.webpack
+.cache
+.git
+wsc/build

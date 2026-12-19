@@ -10,25 +10,11 @@ import {
   resolveToolchainRoot,
   type ToolchainCheck,
 } from "../../../src/lib/compiler/wsc/toolchain";
+import manifest from "../../../src/lib/compiler/wsc/wonderfulPackages.json";
 
-const TESTED_PACKAGES: Record<string, string> = {
-  "runtime-gcc-libs": "0.3.24-1",
-  "runtime-musl": "1.2.6-2",
-  "runtime-zlib": "1.3.2-1",
-  "target-wswan": "0.1.0-3",
-  "target-wswan-syslibs": "0.2.0.r267.2a32bd2-1",
-  "toolchain-gcc-ia16-elf-binutils": "2.43.1.r119450.cb9b8d4a0ad-2",
-  "toolchain-gcc-ia16-elf-gcc": "6.3.0.r147156.aeca9aa010a-1",
-  "toolchain-gcc-ia16-elf-gcc-libs": "6.3.0.r147156.aeca9aa010a-1",
-  "wf-lua": "5.4.9-1",
-  "wf-lua-filesystem": "1.8.0.r352.912e067-1",
-  "wf-lua-penlight": "1.15.0.r950.c317508-1",
-  "wf-lua-posix": "36.3-1",
-  "wf-lua-toml": "0.4.1.r49.f9ee400-1",
-  "wf-tools": "0.2.0-3",
-  "wf-tools-lua": "0.1.0.r184.dfcc2a5-1",
-  "wf-tools-native": "0.1.0.r180.3bf0d29-1",
-};
+const TESTED_PACKAGES: Record<string, string> = Object.fromEntries(
+  manifest.packages.map((pkg) => [pkg.name, pkg.version] as const),
+);
 
 let tempDirs: string[] = [];
 
@@ -96,9 +82,7 @@ test("valid tree with exact manifest versions is ok with no messages", () => {
   expect(check.root).toBe(root);
   expect(check.missingFiles).toEqual([]);
   expect(check.messages).toEqual([]);
-  expect(check.packages).toHaveLength(
-    Object.keys(TESTED_PACKAGES).length,
-  );
+  expect(check.packages).toHaveLength(Object.keys(TESTED_PACKAGES).length);
   for (const pkg of check.packages) {
     expect(pkg.status).toBe("ok");
     expect(pkg.found).toBe(TESTED_PACKAGES[pkg.name]);
@@ -144,7 +128,7 @@ test("syslibs below minimum errors and older-than-tested warns", () => {
   expect(old.status).toBe("warn");
   expect(oldPkg.status).toBe("warn");
   expect(oldPkg.message).toBe(
-    "untested version 0.2.0.r212.2295d71-1, tested 0.2.0.r267.2a32bd2-1",
+    `untested version 0.2.0.r212.2295d71-1, tested ${TESTED_PACKAGES["target-wswan-syslibs"]}`,
   );
 });
 
@@ -156,8 +140,12 @@ test("package with different version warns", () => {
   expect(check.status).toBe("warn");
   expect(pkg.status).toBe("warn");
   expect(pkg.found).toBe("5.4.8-1");
-  expect(pkg.message).toBe("untested version 5.4.8-1, tested 5.4.9-1");
-  expect(check.messages).toContain("wf-lua: untested version 5.4.8-1, tested 5.4.9-1");
+  expect(pkg.message).toBe(
+    `untested version 5.4.8-1, tested ${TESTED_PACKAGES["wf-lua"]}`,
+  );
+  expect(check.messages).toContain(
+    `wf-lua: untested version 5.4.8-1, tested ${TESTED_PACKAGES["wf-lua"]}`,
+  );
 });
 
 test("missing package is an error", () => {
@@ -240,8 +228,10 @@ test("compareRevisionVersions compares dotted base then rNNN revision", () => {
 test("readInstalledPackages reads desc files and tolerates a missing database", () => {
   const root = createToolchainTree();
   const installed = readInstalledPackages(root);
-  expect(installed["wf-lua"]).toBe("5.4.9-1");
-  expect(installed["target-wswan-syslibs"]).toBe("0.2.0.r267.2a32bd2-1");
+  expect(installed["wf-lua"]).toBe(TESTED_PACKAGES["wf-lua"]);
+  expect(installed["target-wswan-syslibs"]).toBe(
+    TESTED_PACKAGES["target-wswan-syslibs"],
+  );
 
   const emptyRoot = makeTempDir();
   expect(readInstalledPackages(emptyRoot)).toEqual({});
@@ -250,8 +240,15 @@ test("readInstalledPackages reads desc files and tolerates a missing database", 
 const realWonderfulInstalled = fs.existsSync("/opt/wonderful/pacman/db/local");
 
 (realWonderfulInstalled ? it : it.skip)(
-  "real /opt/wonderful install is ok",
+  "real /opt/wonderful install is complete and error-free",
   () => {
-    expect(checkToolchain("/opt/wonderful").status).toBe("ok");
+    // Exact "ok" is not asserted: the installed toolchain may lag the
+    // rolling manifest's tested versions, which warns but is not an error.
+    const check = checkToolchain("/opt/wonderful");
+    expect(["ok", "warn"]).toContain(check.status);
+    expect(check.missingFiles).toEqual([]);
+    for (const pkg of check.packages) {
+      expect(pkg.found).not.toBeUndefined();
+    }
   },
 );

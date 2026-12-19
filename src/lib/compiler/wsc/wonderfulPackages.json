@@ -3,30 +3,101 @@
     "target-wswan-syslibs": "0.2.0.r212"
   },
   "packages": [
-    { "name": "runtime-gcc-libs", "version": "0.3.24-1" },
-    { "name": "runtime-musl", "version": "1.2.6-2" },
-    { "name": "runtime-zlib", "version": "1.3.2-1" },
-    { "name": "target-wswan", "version": "0.1.0-3" },
-    { "name": "target-wswan-syslibs", "version": "0.2.0.r267.2a32bd2-1" },
+    {
+      "name": "runtime-gcc-libs",
+      "version": "0.3.25-1",
+      "arch": "x86_64",
+      "sha256": "d39187d5e29ad1eeae1efef7658dbb38794548b5cca248de4b02892770e07fdd"
+    },
+    {
+      "name": "runtime-musl",
+      "version": "1.2.6-2",
+      "arch": "x86_64",
+      "sha256": "596f85fffa86e4e4a37f0d1b48055ea08337ca4def6bb7231d0dde0b81f950e1"
+    },
+    {
+      "name": "runtime-zlib",
+      "version": "1.3.2-1",
+      "arch": "x86_64",
+      "sha256": "40abdd299da2249cb356c8a7bf15ffdb8fdda95e4a67aa8e0f5f982a381d6282"
+    },
+    {
+      "name": "target-wswan",
+      "version": "0.1.0-4",
+      "arch": "any",
+      "sha256": "435328dad4c8116b40aa690f7eca0c64a805c14f5fd910d714366104120cb21c"
+    },
+    {
+      "name": "target-wswan-syslibs",
+      "version": "0.2.0.r269.66d6558-1",
+      "arch": "any",
+      "sha256": "1b955067d8f4beeb3821556e06b1ebaf7524ffaba2f564202d43749a330937ea"
+    },
     {
       "name": "toolchain-gcc-ia16-elf-binutils",
-      "version": "2.43.1.r119450.cb9b8d4a0ad-2"
+      "version": "2.43.1.r119450.cb9b8d4a0ad-2",
+      "arch": "x86_64",
+      "sha256": "e23f0a6422974661b3e3e21fe050ab40ea1917ee3b472944e1fe36914e5b1855"
     },
     {
       "name": "toolchain-gcc-ia16-elf-gcc",
-      "version": "6.3.0.r147156.aeca9aa010a-1"
+      "version": "6.3.0.r147156.aeca9aa010a-1",
+      "arch": "x86_64",
+      "sha256": "7d5c8e7bcc32390b71ea3f485b5928f07c611f39999243d2ca20eee7df50b7c8"
     },
     {
       "name": "toolchain-gcc-ia16-elf-gcc-libs",
-      "version": "6.3.0.r147156.aeca9aa010a-1"
+      "version": "6.3.0.r147156.aeca9aa010a-1",
+      "arch": "x86_64",
+      "sha256": "fffed84d5f398d2a76d650bfbee6dd5098333ab0de0c9f8381f84100b0847ec7"
     },
-    { "name": "wf-lua", "version": "5.4.9-1" },
-    { "name": "wf-lua-filesystem", "version": "1.8.0.r352.912e067-1" },
-    { "name": "wf-lua-penlight", "version": "1.15.0.r950.c317508-1" },
-    { "name": "wf-lua-posix", "version": "36.3-1" },
-    { "name": "wf-lua-toml", "version": "0.4.1.r49.f9ee400-1" },
-    { "name": "wf-tools", "version": "0.2.0-3" },
-    { "name": "wf-tools-lua", "version": "0.1.0.r184.dfcc2a5-1" },
-    { "name": "wf-tools-native", "version": "0.1.0.r180.3bf0d29-1" }
+    {
+      "name": "wf-lua",
+      "version": "5.5.1-1",
+      "arch": "x86_64",
+      "sha256": "14a3857dd918dec437a9705335780036e205a61c24ce9e018d12f18ab0ae43ac"
+    },
+    {
+      "name": "wf-lua-filesystem",
+      "version": "1.9.0.r367.146ab45-1",
+      "arch": "x86_64",
+      "sha256": "7f8fbbd62d47bcf8401cc7f1bacb1eafbea43b154720a60aa166de32c7b5efb6"
+    },
+    {
+      "name": "wf-lua-penlight",
+      "version": "1.15.0.r1015.edd8e20-1",
+      "arch": "any",
+      "sha256": "485ac37ecd45838c438f76a05f5c104684e1e3640f3a7498405d864992691707"
+    },
+    {
+      "name": "wf-lua-posix",
+      "version": "39-1",
+      "arch": "x86_64",
+      "sha256": "960aeca8fc2982af148e59ff14914b0408b6bc6eac5bbb08b08c3d90cd81ad50"
+    },
+    {
+      "name": "wf-lua-toml",
+      "version": "0.4.3.r57.861cb46-1",
+      "arch": "x86_64",
+      "sha256": "4cdbd5f262bea90196d5455f5170daa6e2762dc361a5cae56f796394f1b69d3d"
+    },
+    {
+      "name": "wf-tools",
+      "version": "0.2.0-3",
+      "arch": "x86_64",
+      "sha256": "675b63d0040a0b3769a1111b9519db919ac0136067d0ce73ecca1314939fc93f"
+    },
+    {
+      "name": "wf-tools-lua",
+      "version": "0.1.0.r188.d7fa255-2",
+      "arch": "any",
+      "sha256": "ae07190236569cf459fdb53c6bdfe39d5cfc8ab54fb5ef5de753e5611021f2b5"
+    },
+    {
+      "name": "wf-tools-native",
+      "version": "0.1.0.r190.beb5c98-1",
+      "arch": "x86_64",
+      "sha256": "f235e2870b611bd5f3a0c67ec9b6b1f36db3ed0ce5fa3cb18314e19edd6470fc"
+    }
   ]
 }

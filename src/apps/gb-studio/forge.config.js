@@ -67,13 +67,16 @@ module.exports = async () => {
     packagerConfig: {
       name: "GB Studio",
       executableName: "gb-studio",
-      packageManager: "yarn",
+      packageManager: process.env.GBS_PACKAGER_PM || "yarn",
       icon: "src/assets/app/icon/app_icon",
       darwinDarkModeSupport: true,
       extendInfo: "src/assets/app/Info.plist",
       extraResource: [
         "src/assets/app/icon/gbsproj.icns",
         "src/assets/app/icon/Assets.car",
+        "build-resources/wsc",
+        "build-resources/src",
+        "build-resources/appData",
       ],
       afterCopy: ["./src/lib/forge/hooks/after-copy"],
       asar: true,
