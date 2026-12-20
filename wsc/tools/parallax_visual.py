@@ -7,6 +7,12 @@ band's background against the GB frame.  The GB frame is the reference
 render: if the WSC line-match ISR wrote the right screen-1 scroll for every
 band, the band's tile pattern is at horizontal offset 0 from the GB band.
 
+It also scans a run of consecutive idle WSC frames of boot scene 14 and
+requires the sky rows to stay unchanged between frames.  A parallax-band
+scroll write from the frame loop that lands inside the first visible band
+only corrupts the odd frame where the main loop's timing drifts past the
+line-0 match, so sampled ticks and the RAM oracle can both miss it.
+
 The comparison uses a binary horizontal-edge map, so the two platforms'
 different colour output does not matter.  It only looks at the 160 px wide
 logical screen (centred at x=32 on WSC), which is the same viewport as GB.
@@ -27,6 +33,8 @@ EDGE_THRESHOLD = 8       # luminance step that counts as an edge
 MAX_SHIFT = 12           # horizontal search range, pixels
 LOGICAL_X = 32           # WSC 160 px margin (224 - 160) / 2
 LOGICAL_W = 160
+IDLE_SKY_ROWS = 90       # first band plus the top of the second band
+IDLE_MAX_SKY_DIFF = 0.5  # mean absolute RGB step between idle frames
 
 
 def luminance(raw, width, x, y):
@@ -153,6 +161,10 @@ def main():
     parser.add_argument("--png-out", default=None,
                         help="copy the last captured WSC frame here")
     parser.add_argument("--workdir", default=None)
+    parser.add_argument("--idle-start", type=int, default=600,
+                        help="first boot frame of the idle stability scan")
+    parser.add_argument("--idle-frames", type=int, default=50,
+                        help="consecutive idle frames to check (0 disables)")
     args = parser.parse_args()
 
     config_path = Path(args.config)
@@ -215,17 +227,50 @@ def main():
             if not ok:
                 failures += 1
 
+    idle_max = None
+    if args.idle_frames > 0:
+        prev = None
+        for index in range(args.idle_frames):
+            frame = args.idle_start + index
+            raw_path = workdir / "idle-{}.raw".format(frame)
+            idle_args = [
+                g.WSRUN, "--core", g.WSC_CORE, "--rom", g.WSC_ROM,
+                "--boot-id", str(config["wsc"]["bootId"]),
+                "--frames", str(frame),
+                "--screen-width", "160",
+                "--raw", str(raw_path),
+            ]
+            width, height = run_frame(
+                idle_args, "WSC idle frame {}".format(frame))
+            raw = raw_path.read_bytes()
+            sky_len = width * 3 * min(IDLE_SKY_ROWS, height)
+            sky = raw[:sky_len]
+            if prev is not None:
+                diff = (sum(abs(a - b) for a, b in zip(sky, prev)) /
+                        sky_len if sky_len else 1.0)
+                if idle_max is None or diff > idle_max:
+                    idle_max = diff
+                if diff > IDLE_MAX_SKY_DIFF:
+                    print("  idle frame {} -> {}: sky diff {:.2f} "
+                          "(limit {:.2f}) FAIL".format(
+                              frame - 1, frame, diff, IDLE_MAX_SKY_DIFF))
+                    failures += 1
+            prev = sky
+        print("idle frames {}..{}: max sky diff {}".format(
+            args.idle_start, args.idle_start + args.idle_frames - 1,
+            "n/a" if idle_max is None else "{:.4f}".format(idle_max)))
+
     if args.png_out:
         out = Path(args.png_out)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(last_png.read_bytes())
         print("saved {} (WSC frame at tick {})".format(out, ticks[-1]))
     if failures:
-        print("FAIL parallax-visual: {} band(s) at a non-zero offset or "
-              "ambiguous".format(failures))
+        print("FAIL parallax-visual: {} failure(s)".format(failures))
         return 1
-    print("PASS parallax-visual: {} ticks, {} bands at offset 0".format(
-        len(ticks), len(ticks) * 3))
+    print("PASS parallax-visual: {} ticks, {} bands at offset 0, "
+          "{} idle frames stable".format(
+              len(ticks), len(ticks) * 3, args.idle_frames))
     return 0
 
 

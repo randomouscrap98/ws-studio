@@ -136,8 +136,13 @@ void scroll_update(void) BANKED {
 #endif
 
 #ifdef __ia16__
-    /* Set the hardware scroll before the viewport early-returns. */
-    hal_scroll_to(draw_scroll_x, draw_scroll_y);
+    /* Set the hardware scroll before the viewport early-returns.  In a
+     * horizontal parallax scene the line-match ISR owns screen 1's scroll;
+     * writing it here from the frame loop can land inside the first band and
+     * overwrite that band's scroll until the next line match. */
+    if (scene_LCD_type != LCD_parallax ||
+        hal_orientation() == HAL_ORIENTATION_VERTICAL)
+        hal_scroll_to(draw_scroll_x, draw_scroll_y);
 #endif
 
     if (scroll_viewport(parallax_rows)) return;

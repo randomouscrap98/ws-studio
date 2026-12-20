@@ -213,7 +213,11 @@ captures GB and WSC frames at ticks 100, 200 and 300 in 160 px mode and
 compares each band's background against the GB reference render by
 cross-correlating binary horizontal-edge maps. A wrong or missing screen-1
 scroll write moves that band's best offset away from 0 even though the
-engine RAM (and therefore `gbdiff`) still matches.
+engine RAM (and therefore `gbdiff`) still matches. It also scans 50
+consecutive idle boot-scene frames (600..649) and requires each frame's sky
+rows to be unchanged from the previous frame, which catches a screen-1
+scroll write from the frame loop that drifts past the line-0 match on one
+frame out of every six or seven.
 
 Script banks are numbered from 1 (`s2c_bank1`, ...) by `s2c.py`, and the
 zero slot in `vm_bank_base()`'s table is unused, so the engine's `.bank`
